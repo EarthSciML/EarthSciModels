@@ -19,6 +19,25 @@ sys.path.insert(0, str(HERE))
 import esm_to_docs as mod  # noqa: E402
 
 
+class MdTextTest(unittest.TestCase):
+    def test_brackets_do_not_make_links(self):
+        self.assertEqual(mod._md_text("Kd[n](u[n]-u[n-1])"), r"Kd\[n\](u\[n\]-u\[n-1\])")
+
+    def test_stars_angles_underscores_escaped(self):
+        self.assertEqual(mod._md_text("(1 - w)*F0 + w*F1, obs.<var>, a_b"),
+                         r"(1 - w)\*F0 + w\*F1, obs.\<var\>, a\_b")
+
+    def test_code_spans_kept(self):
+        self.assertEqual(mod._md_text("the `data_sources` and ``a`b`` [x]"),
+                         r"the `data_sources` and ``a`b`` \[x\]")
+
+    def test_unmatched_backtick_escaped(self):
+        self.assertEqual(mod._md_text("it`s"), r"it\`s")
+
+    def test_line_structure_kept(self):
+        self.assertEqual(mod._md_text("Steps:\n  1. one\n  2. two"), "Steps:\n  1. one\n  2. two")
+
+
 class AstToLatexPrimitivesTest(unittest.TestCase):
     """One test per op from the spec-required set: + - * / ^ exp log10 sin cos."""
 

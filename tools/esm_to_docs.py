@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -410,6 +411,26 @@ def _first_reference_url(entry: ComponentEntry) -> str:
     return ""
 
 
+# Description text in .esm files is plain prose, except that `code spans` are
+# meant as code. Outside code spans, characters Markdown would act on are
+# backslash-escaped, so `Kd[n](u[n]-u[n-1])` stays text instead of becoming a
+# link, `(1 - w)*F0 + w*F1` keeps its stars, and `obs.<var>` is not dropped as
+# raw HTML. Line structure (lists, paragraphs) is left as written.
+_MD_ESCAPE = re.compile(r"([\\`*_\[\]<>~])")
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
+
+
+def _md_text(text: str) -> str:
+    """Escape plain description text for Markdown, keeping its code spans."""
+    out, pos = [], 0
+    for m in _CODE_SPAN.finditer(text):
+        out.append(_MD_ESCAPE.sub(r"\\\1", text[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(_MD_ESCAPE.sub(r"\\\1", text[pos:]))
+    return "".join(out)
+
+
 def _description(entry: ComponentEntry) -> str:
     desc = entry.body.get("description")
     if isinstance(desc, str) and desc.strip():
@@ -459,7 +480,7 @@ def _section(title: str, body: str) -> str:
 
 def _render_description_section(entry: ComponentEntry) -> str:
     desc = _description(entry)
-    return _section("Description", desc) if desc else ""
+    return _section("Description", _md_text(desc)) if desc else ""
 
 
 def _render_reference_section(entry: ComponentEntry) -> str:
@@ -509,7 +530,7 @@ def _render_variable_table(title: str, variables: dict, include_names: Iterable[
             continue
         units = spec.get("units", "")
         default = spec.get("default", "")
-        desc = (spec.get("description") or "").replace("|", r"\|")
+        desc = _md_text(spec.get("description") or "").replace("|", r"\|")
         name_fmt = f"`{name}`"
         units_fmt = f"`{units}`" if units else ""
         default_fmt = f"`{default}`" if default != "" else ""
@@ -544,7 +565,7 @@ def _render_expression_list(title: str, variables: dict, definitions: dict) -> s
         desc = spec.get("description") or ""
         lines.append(f"$$\n{name_latex} = {latex}\n$$")
         if desc:
-            lines.append(f"_{desc}_")
+            lines.append(f"_{_md_text(desc)}_")
         lines.append("")
     if not lines:
         return ""
@@ -620,7 +641,7 @@ def _render_parameters_section(entry: ComponentEntry) -> str:
             continue
         units = spec.get("units", "")
         default = spec.get("default", "")
-        desc = (spec.get("description") or "").replace("|", r"\|")
+        desc = _md_text(spec.get("description") or "").replace("|", r"\|")
         units_fmt = f"`{units}`" if units else ""
         default_fmt = f"`{default}`" if default != "" else ""
         rows.append(f"| `{name}` | {units_fmt} | {default_fmt} | {desc} |")
@@ -641,7 +662,7 @@ def _render_species_section(entry: ComponentEntry) -> str:
         units = spec.get("units", "")
         default = spec.get("default", "")
         constant = spec.get("constant", False)
-        desc = (spec.get("description") or "").replace("|", r"\|")
+        desc = _md_text(spec.get("description") or "").replace("|", r"\|")
         flag = "yes" if constant else ""
         units_fmt = f"`{units}`" if units else ""
         default_fmt = f"`{default}`" if default != "" else ""
@@ -874,7 +895,7 @@ def _render_analysis_body(analysis: dict) -> list[str]:
     parts = [f"### {analysis.get('id') or 'Analysis'}"]
     desc = analysis.get("description") or ""
     if desc:
-        parts.append(desc)
+        parts.append(_md_text(desc))
     span = analysis.get("time_span")
     if isinstance(span, dict):
         # TimeSpan is {start, end} in the component's own time units — the
