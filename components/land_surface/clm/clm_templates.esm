@@ -2620,6 +2620,137 @@
      }
     ]
    }
+  },
+  "ice_impedance": {
+   "description": "Hydraulic-conductivity reduction by ice in the pore space, imped = 10^(-e_ice*icefrac) [1]: IceImpedance of SoilWaterMovementMod.F90:2158, e_ice the parameter of the ctsm60 paramfile (6.0) and icefrac the fraction of pore space filled with ice [0..1]. Called at the nodes (icefrac(c,j), :1521) and at the interfaces (0.5*(icefrac(c,j)+icefrac(c,j+1)), :1524).",
+   "params": ["e_ice", "icefrac"],
+   "body": {"op": "^", "args": [10.0, {"op": "-", "args": [{"op": "*", "args": ["e_ice", "icefrac"]}]}]}
+  },
+  "soil_hydraulic_conductivity": {
+   "description": "Hydraulic conductivity hk = imped*hksat*s^(2*bsw + 3) [mm/s] at relative saturation s: SoilWaterRetentionCurveClappHornberg1978Mod.F90:75. s is the interface value at faces (soil_hk is called with s1) and the node value at the bottom face; the caller picks the layer j whose hksat/bsw pair the Fortran binds (hksat_col(c,j), bsw_col(c,j) at :69-70, i.e. the layer above the face).",
+   "params": ["imped", "hksat", "bsw", "s"],
+   "body": {"op": "*", "args": ["imped", "hksat", {"op": "^", "args": ["s", {"op": "+", "args": [{"op": "*", "args": [2.0, "bsw"]}, 3.0]}]}]}
+  },
+  "soil_suction": {
+   "description": "Soil matric potential smp = -sucsat * s^(-bsw) [mm], negative: SoilWaterRetentionCurveClappHornberg1978Mod.F90:115.",
+   "params": ["sucsat", "bsw", "s"],
+   "body": {"op": "*", "args": [-1.0, "sucsat", {"op": "^", "args": ["s", {"op": "-", "args": ["bsw"]}]}]}
+  },
+  "snow_age_dry_rate": {
+   "description": "Incremental change of the snow effective radius by dry (vapor-redistribution) aging dr [um] over the step, SnowAge_grain, SnowSnicarMod.F90:1659-1661: dr = bst_drdt0*(bst_tau/(dr_fresh + bst_tau))^(1/bst_kappa)*(dtime/secsphr), the Flanner & Zender (2006) parametric law with the best-fit parameters bst_tau [um] (a radius scale; CLM comments it as [hour]), bst_kappa and bst_drdt0 [um/hr] retrieved from the snowage lookup tables at (T_idx, Tgrd_idx, rhos_idx), dr_fresh = snw_rds_old - snw_rds_min the difference between the current and fresh snow states and secsphr = 3600 (clm_varcon).",
+   "params": ["bst_drdt0", "bst_tau", "bst_kappa", "snw_rds_old", "snw_rds_min", "dtime"],
+   "body": {"op": "*", "args": [
+    {"op": "*", "args": [
+     "bst_drdt0", {"op": "^", "args": [
+      {"op": "/", "args": ["bst_tau", {"op": "+", "args": [{"op": "-", "args": ["snw_rds_old", "snw_rds_min"]}, "bst_tau"]}]},
+      {"op": "/", "args": [1.0, "bst_kappa"]}
+     ]}
+    ]}, {"op": "/", "args": ["dtime", 3600.0]}
+   ]}
+  },
+  "snow_age_fraction_rescale": {
+   "description": "Rescaled fraction of a layer mass after the new-snow/re-frozen-snow saturation split, SnowAge_grain, SnowSnicarMod.F90:1677-1685: when frc_refrz + frc_newsnow > 1 the two fractions are rescaled to sum to 1 (frc_refrz = frc_refrz/(frc_refrz + frc_newsnow), frc_newsnow = 1 - frc_refrz, frc_oldsnow = 0); otherwise they stand and frc_oldsnow = 1 - frc_refrz - frc_newsnow. Applied to frc_refrz with frc_other = frc_newsnow; the caller computes the adjusted new-snow fraction as ifelse(frc_refrz + frc_newsnow > 1, 1 - frc_refrz_adj, frc_newsnow) and the old-snow fraction as 1 - frc_refrz_adj - frc_newsnow_adj (both branches of the split preserve the sum-to-one).",
+   "params": ["frc", "frc_other"],
+   "body": {"op": "ifelse", "args": [
+    {"op": ">", "args": [{"op": "+", "args": ["frc", "frc_other"]}, 1.0]},
+    {"op": "/", "args": ["frc", {"op": "+", "args": ["frc", "frc_other"]}]}, "frc"
+   ]}
+  },
+  "snow_age_wet_rate": {
+   "description": "Incremental change of the snow effective radius by wet (liquid-water redistribution) aging dr_wet [um] over the step, SnowAge_grain, SnowSnicarMod.F90:1666-1671: dr_wet = 1e18*dtime*(C2_liq_Brun89*frc_liq^3)/(4*pi*snw_rds_old^2), the Brun (1989) wet-snow metamorphism law with the linear offset constant C1_liq_Brun89 set to zero (dry and wet evolution are assumed to act simultaneously and their contributions summed; the 1e18 converts the SI grain radius to microns). frc_liq = min(0.1, h2osoi_liq/(h2osoi_liq + h2osoi_ice)) the liquid water fraction of the layer mass (:1664); C2_liq_Brun89 = 4.22e-13 the ctsm60 paramfile value of this case and pi = SHR_CONST_PI.",
+   "params": ["dtime", "C2_liq_Brun89", "frc_liq", "snw_rds_old"],
+   "body": {"op": "*", "args": [
+    {"op": "*", "args": [1.0e18, "dtime", "C2_liq_Brun89", {"op": "^", "args": ["frc_liq", 3.0]}]},
+    {"op": "/", "args": [1.0, {"op": "*", "args": [4.0, 3.141592653589793, "snw_rds_old", "snw_rds_old"]}]}
+   ]}
+  },
+  "snow_fresh_radius": {
+   "description": "Effective radius of freshly fallen snow snw_rds_fresh [um], FreshSnowRadius, SnowSnicarMod.F90:1771-1830: the linear temperature ramp between tmin = tfrz - 30 and tmax = tfrz, from gs_min = snw_rds_min at and below tmin to gs_max = fresh_snw_rds_max at and above tmax (forc_t < tmin -> gs_min, forc_t > tmax -> gs_max, else the linear interpolation; the fresh_snw_rds_max <= snw_rds_min degenerate case returns snw_rds_min). forc_t is the atmospheric temperature downscaled to the column (atm2lnd_inst%forc_t_downscaled_col); fresh_snw_rds_max = 400 and snw_rds_min = 54.526 are the ctsm60 paramfile values of this case.",
+   "params": ["forc_t", "tfrz", "snw_rds_min", "fresh_snw_rds_max"],
+   "body": {"op": "ifelse", "args": [
+    {"op": "<=", "args": ["fresh_snw_rds_max", "snw_rds_min"]}, "snw_rds_min", {"op": "ifelse", "args": [
+     {"op": "<", "args": ["forc_t", {"op": "-", "args": ["tfrz", 30.0]}]}, "snw_rds_min", {"op": "ifelse", "args": [
+      {"op": ">", "args": ["forc_t", "tfrz"]}, "fresh_snw_rds_max", {"op": "+", "args": [
+       {"op": "*", "args": [
+        {"op": "/", "args": [{"op": "-", "args": ["tfrz", "forc_t"]}, 30.0]}, "snw_rds_min"
+       ]}, {"op": "*", "args": [
+        {"op": "/", "args": [{"op": "-", "args": ["forc_t", {"op": "-", "args": ["tfrz", 30.0]}]}, 30.0]}, "fresh_snw_rds_max"
+       ]}
+      ]}
+     ]}
+    ]}
+   ]}
+  },
+  "snow_percolation_flux": {
+   "description": "Liquid percolation out of the bottom of a snow layer qflx_snow_percolation [mm/s], BulkFlux_SnowPercolation, SnowHydrologyMod.F90:1356-1387: the gravity-only per-layer flux out of the bottom of layer j into the top of layer j+1, q = max(0, (vol_liq - ssi*eff_porosity)*dz*frac_sno_fluxes) of the layer's liquid excess above the ssi holding fraction (the capillary holding capacity of SnowHydrologyMod.F90:1346-1348, the CLM representation of the Darcy law), capped by the available pore space of the layer below (1 - vol_ice - vol_liq)*dz*frac_sno_fluxes for j <= -1 (:1363-1367), while the bottom snow layer (j = 0) drains uncapped (:1369-1371, its pair partner j + 1 is the soil surface with no pore space); the eff_porosity(j) < wimp or eff_porosity(j+1) < wimp gate zeroes the flux (:1360-1362, no runoff over the snow surface, just ponding). Applied per layer pair on the bottom-first slyr axis (n = 1 = j = 0; the template indexes the pair partner one position below with n - 1, guarded by the n == 1 branch); the layer state vol_ice = min(1, h2osoi_ice/(dz*frac_sno_fluxes*denice)), eff_porosity = 1 - vol_ice and vol_liq = min(eff_porosity, h2osoi_liq/(dz*frac_sno_fluxes*denh2o)) of :1342-1352 is recomputed by the caller. The 1000/dtime factor converts the per-step mass [kg/m2] to [mm/s]. wimp = 0.05 and ssi = 0.033 are the ctsm60 paramfile parameters of this case.",
+   "params": ["vol_liq", "vol_ice", "eff_porosity", "dz", "frac_sno_fluxes", "wimp", "ssi", "dtime", "c", "n"],
+   "body": {"op": "ifelse", "args": [
+    {"op": "==", "args": ["n", 1]}, {"op": "*", "args": [
+     {"op": "max", "args": [0.0, {"op": "*", "args": [
+      {"op": "-", "args": [
+       {"op": "index", "args": ["vol_liq", "c", "n"]}, {"op": "*", "args": ["ssi", {"op": "index", "args": ["eff_porosity", "c", "n"]}]}
+      ]}, {"op": "index", "args": ["dz", "c", "n"]}, {"op": "index", "args": ["frac_sno_fluxes", "c"]}
+     ]}]}, {"op": "/", "args": [1000.0, "dtime"]}
+    ]}, {"op": "ifelse", "args": [
+     {"op": "and", "args": [
+      {"op": ">=", "args": [{"op": "index", "args": ["eff_porosity", "c", "n"]}, "wimp"]},
+      {"op": ">=", "args": [{"op": "index", "args": ["eff_porosity", "c", {"op": "-", "args": ["n", 1]}]}, "wimp"]}
+     ]}, {"op": "*", "args": [
+      {"op": "min", "args": [
+       {"op": "max", "args": [0.0, {"op": "*", "args": [
+        {"op": "-", "args": [
+         {"op": "index", "args": ["vol_liq", "c", "n"]}, {"op": "*", "args": ["ssi", {"op": "index", "args": ["eff_porosity", "c", "n"]}]}
+        ]}, {"op": "index", "args": ["dz", "c", "n"]}, {"op": "index", "args": ["frac_sno_fluxes", "c"]}
+       ]}]},
+       {"op": "*", "args": [
+        {"op": "-", "args": [{"op": "-", "args": [1.0,
+         {"op": "index", "args": ["vol_ice", "c", {"op": "-", "args": ["n", 1]}]}]},
+         {"op": "index", "args": ["vol_liq", "c", {"op": "-", "args": ["n", 1]}]}
+        ]}, {"op": "index", "args": ["dz", "c", {"op": "-", "args": ["n", 1]}]}, {"op": "index", "args": ["frac_sno_fluxes", "c"]}
+       ]}
+      ]}, {"op": "/", "args": [1000.0, "dtime"]}
+     ]}, 0.0
+    ]}
+   ]}
+  },
+  "canyon_conductance_unscaled": {
+   "description": "The unscaled surface conductance of the urban canyon, 1/canyon_resistance [m/s] (UrbanFluxesMod.F90:522, 548, 562, 585, 602): the sensible conductance of every canyon surface (wtus_roof/road_perv/road_imperv/sunwall/shadewall_unscl) and the pervious-road latent conductance; the roof/impervious-road latent conductances multiply it by fwet, the walls' latent conductance is 0 (F90:591, 608).",
+   "params": ["canyon_resistance"],
+   "body": {"op": "/", "args": [1.0, "canyon_resistance"]}
+  },
+  "cgrnd_surface_conductance": {
+   "description": "Total ground heat-flux derivative of one urban canyon surface, cgrnd = cgrnds + cgrndl*htvp [W/m2/K] (UrbanFluxesMod.F90:738): the sensible derivative cgrnds [W/m2/K] plus the latent derivative cgrndl [kg/m2/s/K] times the heat of vaporization htvp [J/kg].",
+   "params": ["cgrnds", "cgrndl", "htvp"],
+   "body": {"op": "+", "args": ["cgrnds", {"op": "*", "args": ["cgrndl", "htvp"]}]}
+  },
+  "cgrndl_surface_latent_conductance": {
+   "description": "Derivative of the latent heat flux with respect to the ground temperature of one urban canyon surface, cgrndl = forc_rho*(wtq_sum - wtuq_X)*(wtuq_X_unscl/wtq_sum)*dqgdT [kg/m2/s/K] (UrbanFluxesMod.F90:707-736): the Fortran's per-column-type 'other five latent conductances' sum (wtaq + the four non-X wtuq) is wtq_sum - wtuq_X, scaled by wtuq_X_unscl/wtq_sum and the surface humidity derivative dqgdT. The walls reduce to 0 through wtuq_X = wtuq_X_unscl = 0 (the Fortran writes cgrndl = 0 for the walls, F90:730, 735).",
+   "params": ["forc_rho", "wtq_sum", "wtuq_X", "wtuq_X_unscl", "dqgdT"],
+   "body": {"op": "*", "args": [
+    {"op": "*", "args": ["forc_rho", {"op": "-", "args": ["wtq_sum", "wtuq_X"]}]},
+    {"op": "*", "args": [{"op": "/", "args": ["wtuq_X_unscl", "wtq_sum"]}, "dqgdT"]}
+   ]}
+  },
+  "cgrnds_surface_conductance": {
+   "description": "Derivative of the sensible heat flux with respect to the ground temperature of one urban canyon surface, cgrnds = forc_rho*cpair*(wts_sum - wtus_X)*(wtus_X_unscl/wts_sum) [W/m2/K] (UrbanFluxesMod.F90:707-736): the Fortran's per-column-type 'other five conductances' sum (wtas + the four non-X wtus) is wts_sum - wtus_X, and the wtus_X_unscl/wts_sum scaling is shared by all five column types.",
+   "params": ["forc_rho", "cpair", "wts_sum", "wtus_X", "wtus_X_unscl"],
+   "body": {"op": "*", "args": [
+    {"op": "*", "args": ["forc_rho", "cpair"]},
+    {"op": "*", "args": [{"op": "-", "args": ["wts_sum", "wtus_X"]}, {"op": "/", "args": ["wtus_X_unscl", "wts_sum"]}]}
+   ]}
+  },
+  "urban_fwet_fraction": {
+   "description": "Wet fraction of an urban surface (UrbanFluxesMod.F90:524-533, 563-572), one three-branch law shared by the roof and the impervious road: fwet = 1 when qaf > qg (the dew/saturated-air branch, F90:530-532), else fwet = min(snow_depth/0.05, 1) when snow_depth > 0 (the snow-depth branch, F90:524-525), else fwet = min((max(0, h2osoi_liq_1 + h2osoi_ice_1)/pondmx_urban)^(2/3), 1) (the ponding branch, F90:526-528; the 0.05 m snow-depth threshold, the 2/3 ponding exponent and the max(0, ·) guard are the Fortran's bare literals, pondmx_urban = 1 mm from clm_varcon). The Fortran's branch order is snow/ponding first, then the qaf > qg override; the pervious road has no fwet (its latent conductance is the bare 1/canyon_resistance) and the walls' latent conductance is 0.",
+   "params": ["qaf", "qg", "snow_depth", "h2osoi_liq_1", "h2osoi_ice_1", "pondmx_urban"],
+   "body": {"op": "ifelse", "args": [
+    {"op": ">", "args": ["qaf", "qg"]},
+    1.0,
+    {"op": "ifelse", "args": [
+     {"op": ">", "args": ["snow_depth", 0.0]},
+     {"op": "min", "args": [{"op": "/", "args": ["snow_depth", 0.05]}, 1.0]},
+     {"op": "min", "args": [{"op": "^", "args": [{"op": "/", "args": [{"op": "max", "args": [0.0, {"op": "+", "args": ["h2osoi_liq_1", "h2osoi_ice_1"]}]}, "pondmx_urban"]}, 0.666666666666]}, 1.0]}
+    ]}
+   ]}
   }
  }
 }
