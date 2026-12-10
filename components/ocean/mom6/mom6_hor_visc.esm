@@ -1,0 +1,8784 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "mom6_hor_visc",
+  "description": "The MOM6 horizontal-viscosity source terms of the instrumented CESM3-MOM6 run (stage 2 of the EqESM project), lowered onto the traced 8x8 subdomain (global T cells gi = -1..6, gj = 74..81; local i = gi + 2, j = gj - 73; N_I = N_J = 8, N_K = 3 with k = 1..3 the pinned dump layers 1, 37, 75): the strain-rate, biharmonic-viscosity and stress-divergence law chain of MOM_hor_visc.F90 horizontal_viscosity (reference run C_JRA_t62_mom6_inst; the traced call dumps the chain after the diffu/diffv stress divergence). The model is the HorVisc component: the raw strain rates tension_x/tension_y and shear_x/shear_y, the strain Laplacians Del2u/Del2v, the q-point vorticity and its gradients and Laplacian, the (dormant here) Leith branch that yields m_leithy_raw, the h/q-point thickness ratios hrat_min_h/_q and harmonic-mean thickness hq, the bounded Laplacian/biharmonic viscosities Kh_h/Kh_q and Ah_h (Ah_h_sm is an input: the dump's post-smoothing Ah), the biharmonic stresses str_xx/str_xy and the diffu/diffv stress divergences. The Leith chain is DORMANT in this dump: m_leithy_raw = 0 at every traced cell (AhLth <= Ah_bg_xx = 1e12 everywhere; the largest AhLth is ~1.6e9), so the model still computes AhLth and m_leithy_raw (pinned 0) but consumes the input m_leithy (the dump's post-smoothing Leith coefficient, all zeros here) in BS_coeff_h = -m_leithy*Ah_h; the AhLthy/Ah_raw post-Leith biharmonic viscosity is not computed at all (its only downstream, the Ah_h_sm input, is dumped directly). NOT pinned: Del2vort_q (values ~1e-16 at the roundoff floor with rel ~1e-6 scatter vs the dump), AhLth/AhLthy/Ah_raw (they inherit that noise; the m_leithy_raw = 0 pins stay exact because the ~5e-7 AhLth recomputation noise is far below the 1e12 branch threshold), the Kh_h/Kh_q zero pins (Kh_bg_xx/xy = 0 at the pinned cell: the bound is inactive and a zero pin would be an override-copy of the Kh_bg_min = 0 scalar), the BS_coeff_h/Kh_BS_q zero pins (m_leithy = 0 in this run, and the pins would trip the override-copy lint through the Kh_bg_min scalar), and the masked-zero sh_xy/vort_xy/str_xy q-point pins (the mask factor makes them copies of the mask; the masked-corner behavior is covered by the Ah_q(4,4)/hq(4,4) pins). The tests are an instantaneous pin (time span 0 to 0, rel 1e-12) of the chain at the pinned cell (5,5) = global (3,78), dyn_step 2, for the three pinned layers (111 assertions: 36 per layer, the k = 1 masked-corner pair Ah_q(4,4) = 2.5e11 (the unmasked 0.25 corner average at the masked q-point (2,77)) and hq(4,4) = 0 (the mask-weighted h_u/h_v zero the harmonic mean), the mask-weighted land-flank faces h_u(4,5)/h_v(5,4) = 0.5*h(3,78) each, and the single 2D pin mask2dBu(5,5) = 1 of the derived q-point mask). The test state is the assembled 5x5 dump stencil of the row (3,78) (0-fill elsewhere; the stencil cells outside the coradv coverage, the gj = 76 row and (1,77)/(1,78), are land in the dump, so the default-0 mask matches the dump everywhere in the stencil), with mask2dT taken from the mom6_coradv.csv dump (masked cell area Ah != 0 at step 2 k = 1 over the union of the 12 traced cells' 3x3 stencils) because the horvisc dump's own Area_h is the unmasked geometric area; mask2dBu is NOT overridden but derived in the model from mask2dT through the ESD mom6_cgrid_mask2dBu rule (verified equal to the dumped mask2dBu at all 25 stencil q-points, a cross-dump consistency check). The h_u/h_v faces are derived in the model as the ESD mom6_cgrid_avg_u/_v of maskh = mask2dT*h (mask-weighted face thicknesses), which reproduces the dump's h_u/h_v at every stencil cell whose face reads stay inside the stencil (the far-edge faces that would read h at offset +/-3 are outside the dump and are not pinned). The dump's own Del2vort_q, AhLth, AhLthy, Ah_raw, m_leithy, Ah_h_sm columns are the reference values; the model state is stage1/EqESM-cesm-mom6 (instrument/mom6-dumps), row (3,78), dyn_step 2, dump layers 1/37/75, sha256 d352e77cd0458b78b0c9bd6e33e0559d8ddb205a6eb1a5a3c329d4ce4833ce2f (see stage1/runs/MOM6_LANE.md wave 8).",
+  "tags": [
+   "eqesm:stage2",
+   "ocean",
+   "mom6",
+   "horizontal-viscosity"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "Adcroft, A., Anderson, W., Balaji, V., Blastoch, A., Bushuk, M., Dufour, C. O., ... & Zhang, R. (2019). The GFDL global ocean and sea ice model OM4.0: Model description and simulation features. Journal of Advances in Modeling Earth Systems, 11(10), 3167-3211.",
+    "doi": "10.1029/2019MS001726"
+   },
+   {
+    "citation": "MOM6 source: MOM_hor_visc.F90 horizontal_viscosity (the instrumented fork stage1/EqESM-cesm-mom6 branch instrument/mom6-dumps): the strain rates :1289-1317, Del2u/Del2v :1335-1343, vorticity gradients :1357-1373, the m_leithy branch :1383-1402, the AhLth/AhLthy biharmonic coefficients :1355-1378 and :1406-1421, the Ah_h bounds :1440-1480, Kh_BS :1497-1502, hq :1585-1592, hrat_min :1596-1610, dDel2vdx/dDel2udy :1538-1544, str_xx/str_xy :1660-1700 and :1730-1790, diffu/diffv :1795-1813, leithy_taper_function :3393-3414."
+   },
+   {
+    "citation": "EarthSciDiscretizations mom6_cgrid rules: grids/mom6_cgrid/rules/mom6_cgrid_{avg_u,avg_v,mask2dBu}.esm; the local stencil laws are stage2/mom6_horvisc_discretization.esm."
+   },
+   {
+    "citation": "MOM6 (Modular Ocean Model 6), ESCOMP/CESM components/mom (dev/ncar_260909; instrumented fork stage1/EqESM-cesm-mom6 branch instrument/mom6-dumps, reference run C_JRA_t62_mom6_inst) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ],
+  "license": "MIT"
+ },
+ "metaparameters": {
+  "N_I": {
+   "type": "integer",
+   "default": 8,
+   "description": "Number of T cells along the C-grid x axis of the traced subdomain, [-]."
+  },
+  "N_J": {
+   "type": "integer",
+   "default": 8,
+   "description": "Number of T cells along the C-grid y axis of the traced subdomain, [-]."
+  },
+  "N_K": {
+   "type": "integer",
+   "default": 3,
+   "description": "Number of layers carried by the component (the traced horvisc dump pins layers 1, 37 and 75 of the reference run), [-]."
+  }
+ },
+ "index_sets": {
+  "i": {
+   "kind": "interval",
+   "size": "N_I"
+  },
+  "j": {
+   "kind": "interval",
+   "size": "N_J"
+  },
+  "k": {
+   "kind": "interval",
+   "size": "N_K"
+  }
+ },
+ "models": {
+  "HorVisc": {
+   "expression_template_imports": [
+    {
+     "ref": "${ESD_ROOT}/grids/mom6_cgrid/grid.esm",
+     "bindings": {
+      "N_I": "N_I",
+      "N_J": "N_J",
+      "N_K": "N_K"
+     }
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/mom6_cgrid/rules/mom6_cgrid_avg_u.esm",
+     "bindings": {
+      "N_I": "N_I",
+      "N_J": "N_J",
+      "N_K": "N_K"
+     }
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/mom6_cgrid/rules/mom6_cgrid_avg_v.esm",
+     "bindings": {
+      "N_I": "N_I",
+      "N_J": "N_J",
+      "N_K": "N_K"
+     }
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/mom6_cgrid/rules/mom6_cgrid_mask2dBu.esm",
+     "bindings": {
+      "N_I": "N_I",
+      "N_J": "N_J",
+      "N_K": "N_K"
+     }
+    },
+    {
+     "ref": "./mom6_horvisc_discretization.esm",
+     "bindings": {
+      "N_I": "N_I",
+      "N_J": "N_J",
+      "N_K": "N_K"
+     }
+    }
+   ],
+   "variables": {
+    "mask2dT": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the 0/1 ocean-cell indicator of the T cells, taken from the coradv dump's masked cell area (Ah != 0 at dyn_step 2, k = 1, over the union of the 12 traced cells' 3x3 stencils); the horvisc dump's own Area_h is the unmasked geometric area so the land mask is not recoverable from it, and the stencil cells outside the coradv coverage (the gj = 76 row and (1,77)/(1,78)) default to land (0), which matches the dump (h = 1e-3 there)"
+    },
+    "IdyCu": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m",
+     "default": 0.0,
+     "description": "1/dy of the u-points (IdyCu(i,j) the 1/dyCu of the east face of cell (i,j); the dump's IdyCu_* east-face columns)"
+    },
+    "IdxCv": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m",
+     "default": 0.0,
+     "description": "1/dx of the v-points (IdxCv(i,j) the 1/dxCv of the north face of cell (i,j); the dump's IdxCv_* north-face columns)"
+    },
+    "IdyCv": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m",
+     "default": 0.0,
+     "description": "1/dy of the v-points (IdyCv(i,j) the 1/dyCv of the north face of cell (i,j); the dump's IdyCv_* north-face columns)"
+    },
+    "IdxCu": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m",
+     "default": 0.0,
+     "description": "1/dx of the u-points (IdxCu(i,j) the 1/dxCu of the east face of cell (i,j); the dump's IdxCu_* east-face columns)"
+    },
+    "IareaCu": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m^2",
+     "default": 0.0,
+     "description": "1/area of the u-points (IareaCu(i,j) the 1/areaCu of the east face of cell (i,j); the dump's IareaCu_* east-face columns)"
+    },
+    "IareaCv": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m^2",
+     "default": 0.0,
+     "description": "1/area of the v-points (IareaCv(i,j) the 1/areaCv of the north face of cell (i,j); the dump's IareaCv_* north-face columns)"
+    },
+    "DY_dxT": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the cell zonal metric ratio dyT/dxT of the h-points (the dump's DY_dxT column)"
+    },
+    "DX_dyT": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the cell meridional metric ratio dxT/dyT of the h-points (the dump's DX_dyT column)"
+    },
+    "DY_dxBu": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the q-point zonal metric ratio dyBu/dxBu (the dump's DY_dxBu column)"
+    },
+    "DX_dyBu": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the q-point meridional metric ratio dxBu/dyBu (the dump's DX_dyBu column)"
+    },
+    "Idx2dyCu": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m^3",
+     "default": 0.0,
+     "description": "the u-point curvature metric 1/(dxCu^2*dyCu) (the dump's Idx2dyCu column)"
+    },
+    "Idxdy2u": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m^3",
+     "default": 0.0,
+     "description": "the u-point curvature metric 1/(dxCu*dyCu^2) (the dump's Idxdy2u column)"
+    },
+    "Idxdy2v": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m^3",
+     "default": 0.0,
+     "description": "the v-point curvature metric 1/(dxCv^2*dyCv) (the dump's Idxdy2v column)"
+    },
+    "Idx2dyCv": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m^3",
+     "default": 0.0,
+     "description": "the v-point curvature metric 1/(dxCv*dyCv) (the dump's Idx2dyCv column)"
+    },
+    "dx2h": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^2",
+     "default": 0.0,
+     "description": "the h-point zonal spacing squared dxT^2 (the dump's dx2h column)"
+    },
+    "dy2h": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^2",
+     "default": 0.0,
+     "description": "the h-point meridional spacing squared dyT^2 (the dump's dy2h column)"
+    },
+    "dx2q": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^2",
+     "default": 0.0,
+     "description": "the q-point zonal spacing squared dxBu^2 (the dump's dx2q column)"
+    },
+    "dy2q": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^2",
+     "default": 0.0,
+     "description": "the q-point meridional spacing squared dyBu^2 (the dump's dy2q column)"
+    },
+    "Kh_bg_xx": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the static background Laplacian viscosity at the h-points (the dump's Kh_bg_xx column; 0 everywhere on this trace)"
+    },
+    "Kh_bg_xy": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the static background Laplacian viscosity at the q-points (the dump's Kh_bg_xy column; 0 everywhere on this trace)"
+    },
+    "Kh_Max_xx": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the upper bound of the Laplacian viscosity at the h-points (the dump's Kh_Max_xx column)"
+    },
+    "Kh_Max_xy": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the upper bound of the Laplacian viscosity at the q-points (the dump's Kh_Max_xy column)"
+    },
+    "Ah_bg_xx": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^4/s",
+     "default": 0.0,
+     "description": "the static background biharmonic viscosity at the h-points (the dump's Ah_bg_xx column; 1e12 at the ocean cells)"
+    },
+    "Ah_Max_xx": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^4/s",
+     "default": 0.0,
+     "description": "the upper bound of the biharmonic viscosity at the h-points (the dump's Ah_Max_xx column)"
+    },
+    "Biharm6_xx": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^6",
+     "default": 0.0,
+     "description": "the biharmonic coefficient of the Leith vorticity-Laplacian term (the dump's Biharm6_xx column)"
+    },
+    "m_const_leithy": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m",
+     "default": 0.0,
+     "description": "the constant Leith coefficient of the vorticity-ratio branch test (m so that m_const_leithy*vert_vort_mag is a rate) (the dump's m_const_leithy column)"
+    },
+    "m_leithy_max": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1/m^2",
+     "default": 0.0,
+     "description": "the maximum Leith coefficient, the 4/max(dx,dy)^2 scaled constant (MOM_hor_visc.F90:196, [m^-2]) (the dump's m_leithy_max column)"
+    },
+    "reduction_xx": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the h-point resolution-scaling factor of the biharmonic stress (the dump's reduction_xx column)"
+    },
+    "reduction_xy": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the q-point resolution-scaling factor of the biharmonic stress (the dump's reduction_xy column)"
+    },
+    "h": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m",
+     "default": 0.0,
+     "description": "the layer thickness of the h-cells (the dump's h_* block)"
+    },
+    "u": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m/s",
+     "default": 0.0,
+     "description": "the east-face zonal velocity u(i,j) of cell (i,j) (the dump's u_* block)"
+    },
+    "v": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m/s",
+     "default": 0.0,
+     "description": "the north-face meridional velocity v(i,j) of cell (i,j) (the dump's v_* block)"
+    },
+    "us": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m/s",
+     "default": 0.0,
+     "description": "the smoothed east-face zonal velocity (the dump's us_* block)"
+    },
+    "vs": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m/s",
+     "default": 0.0,
+     "description": "the smoothed north-face meridional velocity (the dump's vs_* block)"
+    },
+    "zc": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m",
+     "default": 0.0,
+     "description": "the depth of the h-cell centers (the dump's zc_* block)"
+    },
+    "m_leithy": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/m^2",
+     "default": 0.0,
+     "description": "the post-smoothing Leith coefficient at the h-points (MOM_hor_visc.F90:348, [m^-2]) (the dump's m_leithy_* block; 0 everywhere on this trace). The smoothing pass (smooth_x9_h, MOM_hor_visc.F90:1406-1409) is not modeled: this is the input the Fortran consumes in Kh_BS = -m_leithy*Ah, so the model consumes it directly and BS_coeff_h reproduces the dump"
+    },
+    "Ah_h_sm": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^4/s",
+     "default": 0.0,
+     "description": "the post-smoothing biharmonic viscosity at the h-points (the dump's Ah_h_sm_* block; the Ah_h_smoothed output of the square-smooth-square-root pass at MOM_hor_visc.F90:1419-1440). The smoothing pass is not modeled: this is the input the Fortran consumes in the Ah_h = min(Ah_h_smoothed, bound) law, so the model consumes it directly"
+    },
+    "c_K": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0,
+     "description": "the constant of the Leith vorticity-ratio branch (the dump's c_K scalar; 1.0 in the reference run)"
+    },
+    "h_neglect": {
+     "type": "parameter",
+     "units": "m",
+     "default": 1e-30,
+     "description": "the thickness-neglect guard of the hrat_min denominators (the dump's h_neglect scalar)"
+    },
+    "h_neglect3": {
+     "type": "parameter",
+     "units": "m^3",
+     "default": 1e-90,
+     "description": "the cubic thickness-neglect guard of the hq denominator (the dump's h_neglect3 scalar)"
+    },
+    "inv_PI6": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0010401614732958528,
+     "description": "1/pi^6, the constant of the Leith vorticity-Laplacian term (the dump's inv_PI6 scalar)"
+    },
+    "Kh_bg_min": {
+     "type": "parameter",
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the floor of the Laplacian viscosity (the dump's Kh_bg_min scalar; 0 in the reference run, so the floor is inactive)"
+    },
+    "leithy_depth": {
+     "type": "parameter",
+     "units": "m",
+     "default": 1000.0,
+     "description": "the shallower bound of the Leith taper transition (the dump's leithy_depth scalar; all pinned zc are shallower, so the taper is 1 everywhere on this trace)"
+    },
+    "leithy_width": {
+     "type": "parameter",
+     "units": "m",
+     "default": 500.0,
+     "description": "the width of the Leith taper transition (the dump's leithy_width scalar)"
+    },
+    "maskh": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m",
+     "default": 0.0,
+     "description": "the masked layer thickness mask2dT*h, the input of the face-thickness averages"
+    },
+    "h_u": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m",
+     "default": 0.0,
+     "description": "the mask-weighted east-face layer thickness 0.5*(mask2dT(i,j)*h(i,j) + mask2dT(i+1,j)*h(i+1,j)) (the mom6_cgrid_avg_u of maskh; the dump's h_u_* east-face columns)"
+    },
+    "h_v": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m",
+     "default": 0.0,
+     "description": "the mask-weighted north-face layer thickness 0.5*(mask2dT(i,j)*h(i,j) + mask2dT(i,j+1)*h(i,j+1)) (the mom6_cgrid_avg_v of maskh; the dump's h_v_* north-face columns)"
+    },
+    "mask2dBu": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the q-point mask product mask2dT(i,j)*mask2dT(i+1,j)*mask2dT(i,j+1)*mask2dT(i+1,j+1) (the ESD mom6_cgrid_mask2dBu rule; derived, not overridden: it must equal the dumped mask2dBu, a cross-dump consistency check)"
+    },
+    "dudx": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the h-point zonal tension rate DY_dxT*(IdyCu(i,j)*u(i,j) - IdyCu(i-1,j)*u(i-1,j)) (the dump's dudx column)"
+    },
+    "dvdy": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the h-point meridional tension rate DX_dyT*(IdxCv(i,j)*v(i,j) - IdxCv(i,j-1)*v(i,j-1)) (the dump's dvdy column)"
+    },
+    "sh_xx": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the h-point normal strain rate dudx - dvdy (the dump's sh_xx column)"
+    },
+    "dudx_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the h-point zonal tension rate of the smoothed velocities (the dump's dudx_s column)"
+    },
+    "dvdy_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the h-point meridional tension rate of the smoothed velocities (the dump's dvdy_s column)"
+    },
+    "sh_xx_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the h-point normal strain rate of the smoothed velocities dudx_s - dvdy_s (the dump's sh_xx_s column)"
+    },
+    "dvdx": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the q-point zonal shear rate DY_dxBu*(v(i+1,j)*IdyCv(i+1,j) - v(i,j)*IdyCv(i,j)) (the dump's dvdx column)"
+    },
+    "dudy": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the q-point meridional shear rate DX_dyBu*(u(i,j+1)*IdxCu(i,j+1) - u(i,j)*IdxCu(i,j)) (the dump's dudy column)"
+    },
+    "sh_xy": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the q-point shearing strain rate mask2dBu*(dvdx + dudy) (the dump's sh_xy column)"
+    },
+    "vort_xy": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the q-point relative vorticity mask2dBu*(dvdx - dudy) (the dump's vort_xy column)"
+    },
+    "dvdx_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the q-point zonal shear rate of the smoothed velocities (the dump's dvdx_s column)"
+    },
+    "dudy_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the q-point meridional shear rate of the smoothed velocities (the dump's dudy_s column)"
+    },
+    "sh_xy_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the q-point shearing strain rate of the smoothed velocities mask2dBu*(dvdx_s + dudy_s) (the dump's sh_xy_s column)"
+    },
+    "vort_xy_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/s",
+     "default": 0.0,
+     "description": "the q-point relative vorticity of the smoothed velocities mask2dBu*(dvdx_s - dudy_s) (the dump's vort_xy_s column)"
+    },
+    "Del2u": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m s)",
+     "default": 0.0,
+     "description": "the zonal strain Laplacian at the u-points Idx2dyCu*(dx2q*sh_xy(i,j) - dx2q*sh_xy(i,j-1)) + Idxdy2u*(dy2h*sh_xx(i+1,j) - dy2h*sh_xx(i,j)) (the dump's Del2u column)"
+    },
+    "Del2v": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m s)",
+     "default": 0.0,
+     "description": "the meridional strain Laplacian at the v-points Idxdy2v*(dy2q*sh_xy(i,j) - dy2q*sh_xy(i-1,j)) - Idx2dyCv*(dx2h*sh_xx(i,j+1) - dx2h*sh_xx(i,j)) (the dump's Del2v column)"
+    },
+    "vort_xy_dx": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m s)",
+     "default": 0.0,
+     "description": "the q-point zonal vorticity gradient DY_dxBu*(vort_xy(i,j)*IdyCu(i,j) - vort_xy(i-1,j)*IdyCu(i-1,j)) (the dump's vort_xy_dx column)"
+    },
+    "vort_xy_dy": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m s)",
+     "default": 0.0,
+     "description": "the q-point meridional vorticity gradient DX_dyBu*(vort_xy(i,j)*IdxCv(i,j) - vort_xy(i,j-1)*IdxCv(i,j-1)) (the dump's vort_xy_dy column)"
+    },
+    "vort_xy_dx_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m s)",
+     "default": 0.0,
+     "description": "the q-point zonal vorticity gradient of the smoothed vorticity (the dump's vort_xy_dx_s column)"
+    },
+    "vort_xy_dy_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m s)",
+     "default": 0.0,
+     "description": "the q-point meridional vorticity gradient of the smoothed vorticity (the dump's vort_xy_dy_s column)"
+    },
+    "Del2vort_q": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m^2 s)",
+     "default": 0.0,
+     "description": "the q-point Laplacian of the relative vorticity DY_dxBu*(vort_xy_dx(i+1,j)*IdyCv(i+1,j) - vort_xy_dx(i,j)*IdyCv(i,j)) + DX_dyBu*(vort_xy_dy(i,j+1)*IdxCu(i,j+1) - vort_xy_dy(i,j)*IdxCu(i,j)) (the dump's Del2vort_q column; ~1e-16 at the roundoff floor, not pinned)"
+    },
+    "Del2vort_h": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m^2 s)",
+     "default": 0.0,
+     "description": "the h-point corner average 0.25*((Del2vort_q(i,j) + Del2vort_q(i-1,j-1)) + (Del2vort_q(i-1,j) + Del2vort_q(i,j-1))) (not pinned: inherits the Del2vort_q roundoff floor)"
+    },
+    "vert_vort_mag": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m s)",
+     "default": 0.0,
+     "description": "the q-point magnitude of the vorticity gradient sqrt((0.5*(vort_xy_dx(i,j) + vort_xy_dx(i,j-1)))^2 + (0.5*(vort_xy_dy(i,j) + vort_xy_dy(i-1,j)))^2) (the dump's vert_vort_mag column)"
+    },
+    "vert_vort_mag_s": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m s)",
+     "default": 0.0,
+     "description": "the q-point magnitude of the smoothed-vorticity gradient (the dump's vert_vort_mag_s column)"
+    },
+    "AhLth": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^4/s",
+     "default": 0.0,
+     "description": "the Leith vorticity-Laplacian biharmonic viscosity Biharm6_xx*inv_PI6*abs(Del2vort_h) that gates the m_leithy branch (not pinned: inherits the Del2vort_q roundoff floor; its ~5e-7 relative noise is far below the Ah_bg_xx = 1e12 branch threshold, so the m_leithy_raw = 0 pins stay exact)"
+    },
+    "x_taper": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the Leith taper abscissa (zc - leithy_depth)/leithy_width, the factored intermediate of the taper function"
+    },
+    "taper": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the Leith depth taper: 1 for zc <= leithy_depth, 0 for zc >= leithy_depth + leithy_width, the cubic (x_taper - 1)^2*(1 + 2*x_taper) in between (leithy_taper_function, MOM_hor_visc.F90:3393-3414; 1 everywhere on this trace)"
+    },
+    "m_leithy_raw": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/m^2",
+     "default": -1.0,
+     "description": "the pre-smoothing Leith coefficient: (poison default -1: the variable is always computed, and a nonzero default keeps the zero pins failable) the branch (AhLth <= Ah_bg_xx -> 0; m_const_leithy*vert_vort_mag < abs(vort_xy_s) -> c_K*(vert_vort_mag/vort_xy_s)^2; else m_leithy_max) times the depth taper (MOM_hor_visc.F90:1383-1402, the dump's m_leithy_raw column; 0 at every traced cell, so the Leith branch is dormant in this dump)"
+    },
+    "hrat_min_h": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the h-point thickness ratio min(1, min(h_u(i,j), h_u(i-1,j), h_v(i,j), h_v(i,j-1))/(h + h_neglect)) (the dump's hrat_min_h column)"
+    },
+    "kh_raw_h": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the h-point raw Laplacian viscosity max(Kh_bg_xx, Kh_bg_min), the factored intermediate of the Kh_h bound"
+    },
+    "kmax_h": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the h-point viscosity bound hrat_min_h*Kh_Max_xx, the factored intermediate of the Kh_h bound"
+    },
+    "Kh_h": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the bounded Laplacian viscosity at the h-points: kmax_h when kh_raw_h >= kmax_h, else kh_raw_h (the dump's Kh_h column; 0 on this trace, not pinned: the Kh_bg_min = 0 scalar would make a zero pin an override-copy)"
+    },
+    "visc_rem_h": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the h-point remaining fraction of the viscosity bound: 0 when kh_raw_h >= kmax_h, 1 - kh_raw_h/kmax_h when kh_raw_h > 0, else 1 (the dump's visc_rem_h column)"
+    },
+    "Ah_h": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^4/s",
+     "default": 0.0,
+     "description": "the bounded biharmonic viscosity at the h-points min(Ah_h_sm, visc_rem_h*hrat_min_h*Ah_Max_xx) (the dump's Ah_h column)"
+    },
+    "BS_coeff_h": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the Leith backscatter coefficient -m_leithy*Ah_h at the h-points (Kh_BS of MOM_hor_visc.F90:1497-1502; the dump's BS_coeff_h column; 0 on this trace since m_leithy = 0, not pinned: a zero pin would be an override-copy through the Kh_bg_min scalar)"
+    },
+    "d_del2u": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m^2 s)",
+     "default": 0.0,
+     "description": "the h-point zonal difference of the strain Laplacian IdyCu(i,j)*Del2u(i,j) - IdyCu(i-1,j)*Del2u(i-1,j) (the dDel2u of MOM_hor_visc.F90:1540-1544)"
+    },
+    "d_del2v": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m^2 s)",
+     "default": 0.0,
+     "description": "the h-point meridional difference of the strain Laplacian IdxCv(i,j)*Del2v(i,j) - IdxCv(i,j-1)*Del2v(i,j-1) (the dDel2v of MOM_hor_visc.F90:1540-1544)"
+    },
+    "str_xx": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3/s^2",
+     "default": 0.0,
+     "description": "the h-point biharmonic normal stress (-Kh_h*sh_xx + Ah_h*(DY_dxT*d_del2u - DX_dyT*d_del2v) - BS_coeff_h*sh_xx_s) * (h*reduction_xx) (the dump's str_xx column)"
+    },
+    "hq": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m",
+     "default": -1.0,
+     "description": "the q-point harmonic-mean layer thickness (poison default -1: the variable is always computed, and a nonzero default keeps the zero pins failable) 2*h2uq*h2vq/(h_neglect3 + (h2uq + h2vq)*((h_u(i,j) + h_u(i,j+1)) + (h_v(i,j) + h_v(i+1,j)))) with h2uq = 4*h_u(i,j)*h_u(i,j+1) and h2vq = 4*h_v(i,j)*h_v(i+1,j) (MOM_hor_visc.F90:1585-1592; the dump's hq column)"
+    },
+    "hrat_min_q": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the q-point thickness ratio min(1, min(h_u(i,j), h_u(i,j+1), h_v(i,j), h_v(i+1,j))/(hq + h_neglect)) (the dump's hrat_min_q column)"
+    },
+    "kh_raw_q": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the q-point raw Laplacian viscosity max(Kh_bg_xy, Kh_bg_min), the factored intermediate of the Kh_q bound"
+    },
+    "kmax_q": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the q-point viscosity bound hrat_min_q*Kh_Max_xy, the factored intermediate of the Kh_q bound"
+    },
+    "Kh_q": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the bounded Laplacian viscosity at the q-points (the dump's Kh_q column; 0 on this trace, not pinned: the Kh_bg_min = 0 scalar would make a zero pin an override-copy)"
+    },
+    "visc_rem_q": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the q-point remaining fraction of the viscosity bound (the dump's visc_rem_q column)"
+    },
+    "Ah_q": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^4/s",
+     "default": 0.0,
+     "description": "the q-point biharmonic viscosity 0.25*((Ah_h(i,j) + Ah_h(i+1,j+1)) + (Ah_h(i,j+1) + Ah_h(i+1,j))) (the dump's Ah_q column; the corner average is NOT masked, so the masked q-point (2,77) = local (4,4) carries the nonzero 2.5e11, pinned at k = 1)"
+    },
+    "Kh_BS_q": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^2/s",
+     "default": 0.0,
+     "description": "the q-point Leith backscatter coefficient 0.25*((BS_coeff_h(i,j) + BS_coeff_h(i+1,j+1)) + (BS_coeff_h(i,j+1) + BS_coeff_h(i+1,j))) (the dump's Kh_BS_q column; 0 on this trace, not pinned: a zero pin would be an override-copy through the Kh_bg_min scalar)"
+    },
+    "d_del2vdx": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m^2 s)",
+     "default": 0.0,
+     "description": "the q-point zonal difference of Del2v DY_dxBu*(Del2v(i+1,j)*IdyCv(i+1,j) - Del2v(i,j)*IdyCv(i,j)) (the dDel2vdx of MOM_hor_visc.F90:1538-1544)"
+    },
+    "d_del2udy": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "1/(m^2 s)",
+     "default": 0.0,
+     "description": "the q-point meridional difference of Del2u DX_dyBu*(Del2u(i,j+1)*IdxCu(i,j+1) - Del2u(i,j)*IdxCu(i,j)) (the dDel2udy of MOM_hor_visc.F90:1538-1544)"
+    },
+    "str_xy": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3/s^2",
+     "default": 0.0,
+     "description": "the q-point biharmonic shearing stress (-Kh_q*sh_xy - Kh_BS_q*sh_xy_s + Ah_q*(d_del2vdx + d_del2udy)) * (hq*mask2dBu*reduction_xy) (the dump's str_xy column)"
+    },
+    "diffu": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m/s^2",
+     "default": 0.0,
+     "description": "the zonal stress divergence at the u-points ((IdxCu*(dx2q(i,j-1)*str_xy(i,j-1) - dx2q(i,j)*str_xy(i,j)) + IdyCu*(dy2h(i,j)*str_xx(i,j) - dy2h(i+1,j)*str_xx(i+1,j)))*IareaCu)/(h_u + h_neglect) (the dump's diffu column)"
+    },
+    "diffv": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m/s^2",
+     "default": 0.0,
+     "description": "the meridional stress divergence at the v-points ((IdyCv*(dy2q(i-1,j)*str_xy(i-1,j) - dy2q(i,j)*str_xy(i,j)) - IdxCv*(dx2h(i,j)*str_xx(i,j) - dx2h(i,j+1)*str_xx(i,j+1)))*IareaCv)/(h_v + h_neglect) (the dump's diffv column)"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "maskh",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "mask2dT",
+       "h"
+      ]
+     }
+    },
+    {
+     "lhs": "h_u",
+     "rhs": {
+      "op": "mom6_cgrid_avg_u",
+      "args": [
+       "maskh"
+      ]
+     }
+    },
+    {
+     "lhs": "h_v",
+     "rhs": {
+      "op": "mom6_cgrid_avg_v",
+      "args": [
+       "maskh"
+      ]
+     }
+    },
+    {
+     "lhs": "mask2dBu",
+     "rhs": {
+      "op": "mom6_cgrid_mask2dBu",
+      "args": [
+       "mask2dT"
+      ]
+     }
+    },
+    {
+     "lhs": "dudx",
+     "rhs": {
+      "op": "mom6_horvisc_tension_x",
+      "args": [
+       "u"
+      ]
+     }
+    },
+    {
+     "lhs": "dvdy",
+     "rhs": {
+      "op": "mom6_horvisc_tension_y",
+      "args": [
+       "v"
+      ]
+     }
+    },
+    {
+     "lhs": "sh_xx",
+     "rhs": {
+      "op": "-",
+      "args": [
+       "dudx",
+       "dvdy"
+      ]
+     }
+    },
+    {
+     "lhs": "dudx_s",
+     "rhs": {
+      "op": "mom6_horvisc_tension_x",
+      "args": [
+       "us"
+      ]
+     }
+    },
+    {
+     "lhs": "dvdy_s",
+     "rhs": {
+      "op": "mom6_horvisc_tension_y",
+      "args": [
+       "vs"
+      ]
+     }
+    },
+    {
+     "lhs": "sh_xx_s",
+     "rhs": {
+      "op": "-",
+      "args": [
+       "dudx_s",
+       "dvdy_s"
+      ]
+     }
+    },
+    {
+     "lhs": "dvdx",
+     "rhs": {
+      "op": "mom6_horvisc_shear_x",
+      "args": [
+       "v"
+      ]
+     }
+    },
+    {
+     "lhs": "dudy",
+     "rhs": {
+      "op": "mom6_horvisc_shear_y",
+      "args": [
+       "u"
+      ]
+     }
+    },
+    {
+     "lhs": "sh_xy",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "mask2dBu",
+       {
+        "op": "+",
+        "args": [
+         "dvdx",
+         "dudy"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "vort_xy",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "mask2dBu",
+       {
+        "op": "-",
+        "args": [
+         "dvdx",
+         "dudy"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "dvdx_s",
+     "rhs": {
+      "op": "mom6_horvisc_shear_x",
+      "args": [
+       "vs"
+      ]
+     }
+    },
+    {
+     "lhs": "dudy_s",
+     "rhs": {
+      "op": "mom6_horvisc_shear_y",
+      "args": [
+       "us"
+      ]
+     }
+    },
+    {
+     "lhs": "sh_xy_s",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "mask2dBu",
+       {
+        "op": "+",
+        "args": [
+         "dvdx_s",
+         "dudy_s"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "vort_xy_s",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "mask2dBu",
+       {
+        "op": "-",
+        "args": [
+         "dvdx_s",
+         "dudy_s"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Del2u",
+     "rhs": {
+      "op": "mom6_horvisc_laplacian_u",
+      "args": [
+       "sh_xy",
+       "sh_xx"
+      ]
+     }
+    },
+    {
+     "lhs": "Del2v",
+     "rhs": {
+      "op": "mom6_horvisc_laplacian_v",
+      "args": [
+       "sh_xy",
+       "sh_xx"
+      ]
+     }
+    },
+    {
+     "lhs": "vort_xy_dx",
+     "rhs": {
+      "op": "mom6_horvisc_vort_grad_x",
+      "args": [
+       "vort_xy"
+      ]
+     }
+    },
+    {
+     "lhs": "vort_xy_dy",
+     "rhs": {
+      "op": "mom6_horvisc_vort_grad_y",
+      "args": [
+       "vort_xy"
+      ]
+     }
+    },
+    {
+     "lhs": "vort_xy_dx_s",
+     "rhs": {
+      "op": "mom6_horvisc_vort_grad_x",
+      "args": [
+       "vort_xy_s"
+      ]
+     }
+    },
+    {
+     "lhs": "vort_xy_dy_s",
+     "rhs": {
+      "op": "mom6_horvisc_vort_grad_y",
+      "args": [
+       "vort_xy_s"
+      ]
+     }
+    },
+    {
+     "lhs": "Del2vort_q",
+     "rhs": {
+      "op": "mom6_horvisc_del2vort",
+      "args": [
+       "vort_xy_dx",
+       "vort_xy_dy"
+      ]
+     }
+    },
+    {
+     "lhs": "Del2vort_h",
+     "rhs": {
+      "op": "mom6_horvisc_corner_avg_h",
+      "args": [
+       "Del2vort_q"
+      ]
+     }
+    },
+    {
+     "lhs": "vert_vort_mag",
+     "rhs": {
+      "op": "mom6_horvisc_grad_vort_mag",
+      "args": [
+       "vort_xy_dx",
+       "vort_xy_dy"
+      ]
+     }
+    },
+    {
+     "lhs": "vert_vort_mag_s",
+     "rhs": {
+      "op": "mom6_horvisc_grad_vort_mag",
+      "args": [
+       "vort_xy_dx_s",
+       "vort_xy_dy_s"
+      ]
+     }
+    },
+    {
+     "lhs": "AhLth",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "Biharm6_xx",
+         "inv_PI6"
+        ]
+       },
+       {
+        "op": "abs",
+        "args": [
+         "Del2vort_h"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "x_taper",
+     "rhs": {
+      "op": "/",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         "zc",
+         "leithy_depth"
+        ]
+       },
+       "leithy_width"
+      ]
+     }
+    },
+    {
+     "lhs": "taper",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<=",
+        "args": [
+         "zc",
+         "leithy_depth"
+        ]
+       },
+       1.0,
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": ">=",
+          "args": [
+           "zc",
+           {
+            "op": "+",
+            "args": [
+             "leithy_depth",
+             "leithy_width"
+            ]
+           }
+          ]
+         },
+         0.0,
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "^",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "x_taper",
+               1.0
+              ]
+             },
+             2
+            ]
+           },
+           {
+            "op": "+",
+            "args": [
+             1.0,
+             {
+              "op": "*",
+              "args": [
+               2.0,
+               "x_taper"
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "m_leithy_raw",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": "<=",
+          "args": [
+           "AhLth",
+           "Ah_bg_xx"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           0.0,
+           "m_leithy_max"
+          ]
+         },
+         {
+          "op": "ifelse",
+          "args": [
+           {
+            "op": "<",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               "m_const_leithy",
+               "vert_vort_mag"
+              ]
+             },
+             {
+              "op": "abs",
+              "args": [
+               "vort_xy_s"
+              ]
+             }
+            ]
+           },
+           {
+            "op": "*",
+            "args": [
+             "c_K",
+             {
+              "op": "^",
+              "args": [
+               {
+                "op": "/",
+                "args": [
+                 "vert_vort_mag",
+                 "vort_xy_s"
+                ]
+               },
+               2
+              ]
+             }
+            ]
+           },
+           "m_leithy_max"
+          ]
+         }
+        ]
+       },
+       "taper"
+      ]
+     }
+    },
+    {
+     "lhs": "hrat_min_h",
+     "rhs": {
+      "op": "mom6_horvisc_hrat_min_h",
+      "args": [
+       "h_u",
+       "h_v"
+      ]
+     }
+    },
+    {
+     "lhs": "kh_raw_h",
+     "rhs": {
+      "op": "max",
+      "args": [
+       "Kh_bg_xx",
+       "Kh_bg_min"
+      ]
+     }
+    },
+    {
+     "lhs": "kmax_h",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "hrat_min_h",
+       "Kh_Max_xx"
+      ]
+     }
+    },
+    {
+     "lhs": "Kh_h",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">=",
+        "args": [
+         "kh_raw_h",
+         "kmax_h"
+        ]
+       },
+       "kmax_h",
+       "kh_raw_h"
+      ]
+     }
+    },
+    {
+     "lhs": "visc_rem_h",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">=",
+        "args": [
+         "kh_raw_h",
+         "kmax_h"
+        ]
+       },
+       0.0,
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": ">",
+          "args": [
+           "kh_raw_h",
+           0.0
+          ]
+         },
+         {
+          "op": "-",
+          "args": [
+           1.0,
+           {
+            "op": "/",
+            "args": [
+             "kh_raw_h",
+             "kmax_h"
+            ]
+           }
+          ]
+         },
+         1.0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Ah_h",
+     "rhs": {
+      "op": "min",
+      "args": [
+       "Ah_h_sm",
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "visc_rem_h",
+           "hrat_min_h"
+          ]
+         },
+         "Ah_Max_xx"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "BS_coeff_h",
+     "rhs": {
+      "op": "-",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "m_leithy",
+         "Ah_h"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "d_del2u",
+     "rhs": {
+      "op": "mom6_horvisc_del2_diff_u",
+      "args": [
+       "Del2u"
+      ]
+     }
+    },
+    {
+     "lhs": "d_del2v",
+     "rhs": {
+      "op": "mom6_horvisc_del2_diff_v",
+      "args": [
+       "Del2v"
+      ]
+     }
+    },
+    {
+     "lhs": "str_xx",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "Kh_h",
+             "sh_xx"
+            ]
+           }
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "Ah_h",
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               "DY_dxT",
+               "d_del2u"
+              ]
+             },
+             {
+              "op": "*",
+              "args": [
+               "DX_dyT",
+               "d_del2v"
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "BS_coeff_h",
+             "sh_xx_s"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "h",
+         "reduction_xx"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "hq",
+     "rhs": {
+      "op": "mom6_horvisc_hq",
+      "args": [
+       "h_u",
+       "h_v"
+      ]
+     }
+    },
+    {
+     "lhs": "hrat_min_q",
+     "rhs": {
+      "op": "mom6_horvisc_hrat_min_q",
+      "args": [
+       "h_u",
+       "h_v"
+      ]
+     }
+    },
+    {
+     "lhs": "kh_raw_q",
+     "rhs": {
+      "op": "max",
+      "args": [
+       "Kh_bg_xy",
+       "Kh_bg_min"
+      ]
+     }
+    },
+    {
+     "lhs": "kmax_q",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "hrat_min_q",
+       "Kh_Max_xy"
+      ]
+     }
+    },
+    {
+     "lhs": "Kh_q",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">=",
+        "args": [
+         "kh_raw_q",
+         "kmax_q"
+        ]
+       },
+       "kmax_q",
+       "kh_raw_q"
+      ]
+     }
+    },
+    {
+     "lhs": "visc_rem_q",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">=",
+        "args": [
+         "kh_raw_q",
+         "kmax_q"
+        ]
+       },
+       0.0,
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": ">",
+          "args": [
+           "kh_raw_q",
+           0.0
+          ]
+         },
+         {
+          "op": "-",
+          "args": [
+           1.0,
+           {
+            "op": "/",
+            "args": [
+             "kh_raw_q",
+             "kmax_q"
+            ]
+           }
+          ]
+         },
+         1.0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Ah_q",
+     "rhs": {
+      "op": "mom6_horvisc_corner_avg_q",
+      "args": [
+       "Ah_h"
+      ]
+     }
+    },
+    {
+     "lhs": "Kh_BS_q",
+     "rhs": {
+      "op": "mom6_horvisc_corner_avg_q",
+      "args": [
+       "BS_coeff_h"
+      ]
+     }
+    },
+    {
+     "lhs": "d_del2vdx",
+     "rhs": {
+      "op": "mom6_horvisc_shear_x",
+      "args": [
+       "Del2v"
+      ]
+     }
+    },
+    {
+     "lhs": "d_del2udy",
+     "rhs": {
+      "op": "mom6_horvisc_shear_y",
+      "args": [
+       "Del2u"
+      ]
+     }
+    },
+    {
+     "lhs": "str_xy",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "Kh_q",
+             "sh_xy"
+            ]
+           }
+          ]
+         },
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "Kh_BS_q",
+             "sh_xy_s"
+            ]
+           }
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "Ah_q",
+           {
+            "op": "+",
+            "args": [
+             "d_del2vdx",
+             "d_del2udy"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "hq",
+           "mask2dBu"
+          ]
+         },
+         "reduction_xy"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "diffu",
+     "rhs": {
+      "op": "mom6_horvisc_div_stress_u",
+      "args": [
+       "str_xy",
+       "str_xx"
+      ]
+     }
+    },
+    {
+     "lhs": "diffv",
+     "rhs": {
+      "op": "mom6_horvisc_div_stress_v",
+      "args": [
+       "str_xy",
+       "str_xx"
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "mom6_horvisc_step2_instant",
+     "description": "Instantaneous pin (time span 0 to 0, rel 1e-12) of the horizontal-viscosity law chain of MOM_hor_visc.F90 horizontal_viscosity at the pinned cell (local (5,5) = global (3,78)), dyn_step 2 of the horvisc dump, layers k = 1..3 (dump layers 1, 37, 75). The test state is the assembled 5x5 dump stencil of the row (3,78) (0-fill elsewhere) with mask2dT from the coradv dump (see the model description); the pinned dependency cone lies inside the stencil, so every pinned value is reproducible from the assembled state. 111 assertions: the 36 per-layer pins at (5,5) (the h-point set dudx/dvdy/sh_xx/dudx_s/dvdy_s/sh_xx_s/vert_vort_mag/vert_vort_mag_s/m_leithy_raw/hrat_min_h/visc_rem_h/Ah_h/str_xx, the q-point set dvdx/dudy/sh_xy/vort_xy/dvdx_s/dudy_s/sh_xy_s/vort_xy_s/vort_xy_dx/vort_xy_dy/vort_xy_dx_s/vort_xy_dy_s/hq/hrat_min_q/visc_rem_q/Ah_q/str_xy, the face set Del2u/Del2v/diffu/diffv), the mask-weighted land-flank faces h_u(4,5)/h_v(5,4) (the east face of the land cell (2,78) and the north face of (3,77), each 0.5*h(3,78)), the k = 1 masked-corner pair Ah_q(4,4) = 2.5e11 (the unmasked 0.25 corner average at the masked q-point (2,77): the average law is not masked) and hq(4,4) = 0 (the mask-weighted h_u/h_v zero the harmonic mean), and the 2D derived-mask pin mask2dBu(5,5) = 1. Del2vort_q/AhLth/AhLthy/Ah_raw are not pinned (roundoff floor ~1e-16, rel ~1e-6..1e-4 scatter); Kh_h/Kh_q/BS_coeff_h/Kh_BS_q zero pins are dropped (override-copy lint through the Kh_bg_min = 0 scalar); the masked-zero sh_xy/vort_xy/str_xy q-point pins are dropped (unfailable copies of the mask).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "h": [
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         2.5003638809505766,
+         5.939348071994235,
+         0.000999948579715288
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         2.5035834521317275,
+         5.939022458750502,
+         0.0009999779643663368
+        ],
+        [
+         2.5025926988694303,
+         5.9394333758056135,
+         0.0009999673214296058
+        ],
+        [
+         2.500591163906356,
+         5.938926516995088,
+         0.0010001786445053237
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         2.4955874061343493,
+         5.939085894867564,
+         0.0010000297136181142
+        ],
+        [
+         2.500350985848038,
+         5.938047917523274,
+         0.001000027904071795
+        ],
+        [
+         2.5003029219113047,
+         5.938820048141671,
+         0.0009999903757332458
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         0.001,
+         0.001,
+         0.001
+        ],
+        [
+         2.5017413944153217,
+         5.938720770942483,
+         0.0009999909807460168
+        ],
+        [
+         2.5007616572393276,
+         5.938425592838671,
+         0.0010000127911085348
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "u": [
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         -0.007445539920435472,
+         -0.000731681375675633,
+         8.768181477833976e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         -0.01913707032781037,
+         -0.00022377550398029267,
+         -1.0271320394032626e-08
+        ],
+        [
+         -0.015058471360694898,
+         -0.0007757572811773891,
+         3.3753862269568727e-08
+        ],
+        [
+         -0.012265809570337616,
+         -0.000553960605911578,
+         6.530967491520321e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         -0.018482562982469745,
+         6.243928747934533e-05,
+         4.2833854043064463e-08
+        ],
+        [
+         -0.01620463890198079,
+         -0.0003698055064851687,
+         1.1187890443653513e-07
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         -0.029499761130283315,
+         0.00028914100087555834,
+         9.04777659787729e-08
+        ],
+        [
+         -0.02353441605523174,
+         -2.942745930610975e-05,
+         3.961815870785238e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "v": [
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.005708936817589733,
+         7.844812356358431e-05,
+         -8.634223034413411e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0016625927849496169,
+         0.00026195447256274784,
+         1.2585319263643686e-08
+        ],
+        [
+         0.0038268945509917834,
+         0.00034841417057170304,
+         -8.418258055409543e-09
+        ],
+        [
+         0.005680330497366832,
+         0.00037243175778426253,
+         -7.368259324198107e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0021554438106374907,
+         -0.00023721104370224677,
+         2.876587371711445e-08
+        ],
+        [
+         0.003251234024612903,
+         0.0006536129258678399,
+         -3.591158142014402e-09
+        ],
+        [
+         0.005542420312538675,
+         0.0008622459800505716,
+         -1.8869171156674073e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0018324138692805232,
+         0.0004173656056457999,
+         2.77769426147633e-08
+        ],
+        [
+         0.005152108581454688,
+         0.0011188974638765693,
+         -6.481882947494289e-09
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "us": [
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         -0.007961632507450831,
+         -0.00040589185297494195,
+         1.1561385461587178e-07
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         -0.01742934616279392,
+         -0.0003397646201241568,
+         2.8603126041549152e-08
+        ],
+        [
+         -0.015199324949834832,
+         -0.0003874270580329934,
+         6.370153431384773e-08
+        ],
+        [
+         -0.011997617695309135,
+         -0.0003559153236134259,
+         1.0871378807487292e-07
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         -0.018764165719338168,
+         -0.0001987593131525497,
+         6.468321796811714e-08
+        ],
+        [
+         -0.016408175286562757,
+         -0.0002101994905965435,
+         9.320484425746856e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         -0.023134508899350346,
+         1.551669422491386e-05,
+         6.683370112299695e-08
+        ],
+        [
+         -0.020932824703949825,
+         -8.682108113961039e-06,
+         7.404230183793877e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "vs": [
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.006003691013353786,
+         0.00030186620197307805,
+         -4.825569535659534e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0029161208478519886,
+         0.00026338461948431326,
+         1.0558021945907544e-09
+        ],
+        [
+         0.004149545494003782,
+         0.0003772675732586812,
+         -1.8408522179920905e-08
+        ],
+        [
+         0.005741640349601963,
+         0.00046239073211516946,
+         -3.057721659876519e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.002814133945615413,
+         0.00028116278574272593,
+         8.98511063248734e-09
+        ],
+        [
+         0.003850416689157065,
+         0.0004660911783070878,
+         -2.8187517716915168e-09
+        ],
+        [
+         0.005435160273337645,
+         0.0006150663410065729,
+         -1.0078794584933715e-08
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0037276229143110547,
+         0.0005392000616325572,
+         1.0088000122932142e-08
+        ],
+        [
+         0.005247229684924539,
+         0.000738676007331176,
+         4.00136247770647e-09
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "zc": [
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         1.2501819404752883,
+         170.62284091324736,
+         716.3544461487329
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         1.2517917260658638,
+         170.62126418384992,
+         555.0471981481091
+        ],
+        [
+         1.2512963494347151,
+         170.63398081631064,
+         744.0597176497103
+        ],
+        [
+         1.250295581953178,
+         170.60338009136998,
+         764.1382351506523
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         1.2477937030671746,
+         170.5758749580621,
+         330.7546409694059
+        ],
+        [
+         1.250175492924019,
+         170.5754744635738,
+         562.7749515034399
+        ],
+        [
+         1.2501514609556523,
+         170.59865513271686,
+         722.3331188918861
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         0.0005,
+         0.036500000000000025,
+         0.07450000000000005
+        ],
+        [
+         1.2508706972076609,
+         170.59861788659404,
+         423.23145119570415
+        ],
+        [
+         1.2503808286196638,
+         170.58814323858834,
+         668.6891510710415
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "m_leithy": [
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "Ah_h_sm": [
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         1000000000000.0,
+         1000000000000.0,
+         1000000000000.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "mask2dT": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      "IdyCu": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937619343104336e-05,
+        3.894841113372208e-05,
+        3.852590194421483e-05,
+        3.810860866016455e-05,
+        3.7696474785377524e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937619343104336e-05,
+        3.894841113372208e-05,
+        3.852590194421483e-05,
+        3.810860866016455e-05,
+        3.7696474785377524e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937619343104336e-05,
+        3.894841113372208e-05,
+        3.852590194421483e-05,
+        3.810860866016455e-05,
+        3.7696474785377524e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937619343104336e-05,
+        3.894841113372208e-05,
+        3.852590194421483e-05,
+        3.810860866016455e-05,
+        3.7696474785377524e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937619343104336e-05,
+        3.894841113372208e-05,
+        3.852590194421483e-05,
+        3.810860866016455e-05,
+        3.7696474785377524e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "IdxCv": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.916189227832894e-05,
+        3.87367492692718e-05,
+        3.831685071432207e-05,
+        3.790213976465433e-05,
+        3.749256027377744e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.916189227832894e-05,
+        3.87367492692718e-05,
+        3.831685071432207e-05,
+        3.790213976465433e-05,
+        3.749256027377744e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.916189227832894e-05,
+        3.87367492692718e-05,
+        3.831685071432207e-05,
+        3.790213976465433e-05,
+        3.749256027377744e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.916189227832894e-05,
+        3.87367492692718e-05,
+        3.831685071432207e-05,
+        3.790213976465433e-05,
+        3.749256027377744e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.916189227832894e-05,
+        3.87367492692718e-05,
+        3.831685071432207e-05,
+        3.790213976465433e-05,
+        3.749256027377744e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "IdyCv": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.9161639540963034e-05,
+        3.8736500992280006e-05,
+        3.8316606861480275e-05,
+        3.790190030025054e-05,
+        3.7492325162604415e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.9161639540963034e-05,
+        3.8736500992280006e-05,
+        3.8316606861480275e-05,
+        3.790190030025054e-05,
+        3.7492325162604415e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.9161639540963034e-05,
+        3.8736500992280006e-05,
+        3.8316606861480275e-05,
+        3.790190030025054e-05,
+        3.7492325162604415e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.9161639540963034e-05,
+        3.8736500992280006e-05,
+        3.8316606861480275e-05,
+        3.790190030025054e-05,
+        3.7492325162604415e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.9161639540963034e-05,
+        3.8736500992280006e-05,
+        3.8316606861480275e-05,
+        3.790190030025054e-05,
+        3.7492325162604415e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "IdxCu": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937644841234253e-05,
+        3.8948661636340605e-05,
+        3.8526148004635806e-05,
+        3.810885031435509e-05,
+        3.7696712068796274e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937644841234253e-05,
+        3.8948661636340605e-05,
+        3.8526148004635806e-05,
+        3.810885031435509e-05,
+        3.7696712068796274e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937644841234253e-05,
+        3.8948661636340605e-05,
+        3.8526148004635806e-05,
+        3.810885031435509e-05,
+        3.7696712068796274e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937644841234253e-05,
+        3.8948661636340605e-05,
+        3.8526148004635806e-05,
+        3.810885031435509e-05,
+        3.7696712068796274e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        3.937644841234253e-05,
+        3.8948661636340605e-05,
+        3.8526148004635806e-05,
+        3.810885031435509e-05,
+        3.7696712068796274e-05,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "IareaCu": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.4210331559930151e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.4842546003149068e-09,
+        1.452275263118547e-09,
+        1.4210331559930151e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.452275263118547e-09,
+        1.4210331559930151e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.452275263118547e-09,
+        1.4210331559930151e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "IareaCv": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.4056832609630085e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.4681717049907082e-09,
+        1.4365631225260897e-09,
+        1.4056832609630085e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.4681717049907082e-09,
+        1.4365631225260897e-09,
+        1.4056832609630085e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.4365631225260897e-09,
+        1.4056832609630085e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "DY_dxT": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064755192655,
+        1.0000064316517987,
+        1.0000063868828128,
+        1.0000063411968854,
+        1.0000062945784747,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064755192655,
+        1.0000064316517987,
+        1.0000063868828128,
+        1.0000063411968854,
+        1.0000062945784747,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064755192655,
+        1.0000064316517987,
+        1.0000063868828128,
+        1.0000063411968854,
+        1.0000062945784747,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064755192655,
+        1.0000064316517987,
+        1.0000063868828128,
+        1.0000063411968854,
+        1.0000062945784747,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064755192655,
+        1.0000064316517987,
+        1.0000063868828128,
+        1.0000063411968854,
+        1.0000062945784747,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "DX_dyT": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935245226663,
+        0.9999935683895671,
+        0.9999936131579793,
+        0.9999936588433251,
+        0.999993705461147,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935245226663,
+        0.9999935683895671,
+        0.9999936131579793,
+        0.9999936588433251,
+        0.999993705461147,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935245226663,
+        0.9999935683895671,
+        0.9999936131579793,
+        0.9999936588433251,
+        0.999993705461147,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935245226663,
+        0.9999935683895671,
+        0.9999936131579793,
+        0.9999936588433251,
+        0.999993705461147,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935245226663,
+        0.9999935683895671,
+        0.9999936131579793,
+        0.9999936588433251,
+        0.999993705461147,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "DY_dxBu": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064536972626,
+        1.0000064093809569,
+        1.0000063641554346,
+        1.000006318005216,
+        1.0000062709147006,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064536972626,
+        1.0000064093809569,
+        1.0000063641554346,
+        1.000006318005216,
+        1.0000062709147006,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064536972626,
+        1.0000064093809569,
+        1.0000063641554346,
+        1.000006318005216,
+        1.0000062709147006,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064536972626,
+        1.0000064093809569,
+        1.0000063641554346,
+        1.000006318005216,
+        1.0000062709147006,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0000064536972626,
+        1.0000064093809569,
+        1.0000063641554346,
+        1.000006318005216,
+        1.0000062709147006,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "DX_dyBu": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935463443872,
+        0.9999935906601232,
+        0.9999936358850676,
+        0.999993682034701,
+        0.9999937291246235,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935463443872,
+        0.9999935906601232,
+        0.9999936358850676,
+        0.999993682034701,
+        0.9999937291246235,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935463443872,
+        0.9999935906601232,
+        0.9999936358850676,
+        0.999993682034701,
+        0.9999937291246235,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935463443872,
+        0.9999935906601232,
+        0.9999936358850676,
+        0.999993682034701,
+        0.9999937291246235,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.9999935463443872,
+        0.9999935906601232,
+        0.9999936358850676,
+        0.999993682034701,
+        0.9999937291246235,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Idx2dyCu": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105297257224314e-14,
+        5.908467126770838e-14,
+        5.718261240829367e-14,
+        5.5344540617425354e-14,
+        5.356827772168156e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105297257224314e-14,
+        5.908467126770838e-14,
+        5.718261240829367e-14,
+        5.5344540617425354e-14,
+        5.356827772168156e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105297257224314e-14,
+        5.908467126770838e-14,
+        5.718261240829367e-14,
+        5.5344540617425354e-14,
+        5.356827772168156e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105297257224314e-14,
+        5.908467126770838e-14,
+        5.718261240829367e-14,
+        5.5344540617425354e-14,
+        5.356827772168156e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105297257224314e-14,
+        5.908467126770838e-14,
+        5.718261240829367e-14,
+        5.5344540617425354e-14,
+        5.356827772168156e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Idxdy2u": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105257722510311e-14,
+        5.908429125812023e-14,
+        5.718224719198188e-14,
+        5.53441896690222e-14,
+        5.3567940534076154e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105257722510311e-14,
+        5.908429125812023e-14,
+        5.718224719198188e-14,
+        5.53441896690222e-14,
+        5.3567940534076154e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105257722510311e-14,
+        5.908429125812023e-14,
+        5.718224719198188e-14,
+        5.53441896690222e-14,
+        5.3567940534076154e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105257722510311e-14,
+        5.908429125812023e-14,
+        5.718224719198188e-14,
+        5.53441896690222e-14,
+        5.3567940534076154e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.105257722510311e-14,
+        5.908429125812023e-14,
+        5.718224719198188e-14,
+        5.53441896690222e-14,
+        5.3567940534076154e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Idxdy2v": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006000995416682e-14,
+        5.812513178837463e-14,
+        5.625535802527817e-14,
+        5.4448472245000446e-14,
+        5.2702333895655236e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006000995416682e-14,
+        5.812513178837463e-14,
+        5.625535802527817e-14,
+        5.4448472245000446e-14,
+        5.2702333895655236e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006000995416682e-14,
+        5.812513178837463e-14,
+        5.625535802527817e-14,
+        5.4448472245000446e-14,
+        5.2702333895655236e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006000995416682e-14,
+        5.812513178837463e-14,
+        5.625535802527817e-14,
+        5.4448472245000446e-14,
+        5.2702333895655236e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006000995416682e-14,
+        5.812513178837463e-14,
+        5.625535802527817e-14,
+        5.4448472245000446e-14,
+        5.2702333895655236e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Idx2dyCv": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006039756328866e-14,
+        5.812550433448741e-14,
+        5.6255716043120677e-14,
+        5.444881625073209e-14,
+        5.270266438749562e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006039756328866e-14,
+        5.812550433448741e-14,
+        5.6255716043120677e-14,
+        5.444881625073209e-14,
+        5.270266438749562e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006039756328866e-14,
+        5.812550433448741e-14,
+        5.6255716043120677e-14,
+        5.444881625073209e-14,
+        5.270266438749562e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006039756328866e-14,
+        5.812550433448741e-14,
+        5.6255716043120677e-14,
+        5.444881625073209e-14,
+        5.270266438749562e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        6.006039756328866e-14,
+        5.812550433448741e-14,
+        5.6255716043120677e-14,
+        5.444881625073209e-14,
+        5.270266438749562e-14,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "dx2h": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644951290.2004901,
+        659196544.5191299,
+        673734555.3423352,
+        688570331.14782,
+        703708918.573651,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644951290.2004901,
+        659196544.5191299,
+        673734555.3423352,
+        688570331.14782,
+        703708918.573651,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644951290.2004901,
+        659196544.5191299,
+        673734555.3423352,
+        688570331.14782,
+        703708918.573651,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644951290.2004901,
+        659196544.5191299,
+        673734555.3423352,
+        688570331.14782,
+        703708918.573651,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644951290.2004901,
+        659196544.5191299,
+        673734555.3423352,
+        688570331.14782,
+        703708918.573651,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "dy2h": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644959643.0165446,
+        659205023.991681,
+        673743161.4971222,
+        688579063.8955863,
+        703717777.7035555,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644959643.0165446,
+        659205023.991681,
+        673743161.4971222,
+        688579063.8955863,
+        703717777.7035555,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644959643.0165446,
+        659205023.991681,
+        673743161.4971222,
+        688579063.8955863,
+        703717777.7035555,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644959643.0165446,
+        659205023.991681,
+        673743161.4971222,
+        688579063.8955863,
+        703717777.7035555,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        644959643.0165446,
+        659205023.991681,
+        673743161.4971222,
+        688579063.8955863,
+        703717777.7035555,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "dx2q": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652037634.2780023,
+        666428643.2573215,
+        681114908.0763658,
+        696101456.5627204,
+        711393353.6062353,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652037634.2780023,
+        666428643.2573215,
+        681114908.0763658,
+        696101456.5627204,
+        711393353.6062353,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652037634.2780023,
+        666428643.2573215,
+        681114908.0763658,
+        696101456.5627204,
+        711393353.6062353,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652037634.2780023,
+        666428643.2573215,
+        681114908.0763658,
+        696101456.5627204,
+        711393353.6062353,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652037634.2780023,
+        666428643.2573215,
+        681114908.0763658,
+        696101456.5627204,
+        711393353.6062353,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "dy2q": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652046050.4121507,
+        666437186.0748087,
+        681123577.5462402,
+        696110252.5357738,
+        711402275.8082885,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652046050.4121507,
+        666437186.0748087,
+        681123577.5462402,
+        696110252.5357738,
+        711402275.8082885,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652046050.4121507,
+        666437186.0748087,
+        681123577.5462402,
+        696110252.5357738,
+        711402275.8082885,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652046050.4121507,
+        666437186.0748087,
+        681123577.5462402,
+        696110252.5357738,
+        711402275.8082885,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        652046050.4121507,
+        666437186.0748087,
+        681123577.5462402,
+        696110252.5357738,
+        711402275.8082885,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Kh_bg_xx": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Kh_bg_xy": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Kh_Max_xx": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        39094.939920758385,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        37429.69751901861,
+        37634.14806946396,
+        38462.53540458702,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        37429.69751901861,
+        37634.14806946396,
+        38462.53540458702,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        38253.90728599,
+        38462.53540458702,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Kh_Max_xy": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        39521.85297812419,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        37839.71711535367,
+        38672.303142373356,
+        38883.04638932734,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        37634.14978018785,
+        37226.20149791462,
+        38046.24768929244,
+        38883.04638932734,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        37839.71711535367,
+        38046.24768929244,
+        38883.04638932734,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        38462.53718868287,
+        38046.24768929244,
+        38883.04638932734,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Ah_bg_xx": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Ah_Max_xx": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3438674440490.683,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3151973047212.046,
+        3239010797220.5977,
+        3383085980420.639,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3151973047212.046,
+        3239010797220.5977,
+        3383085980420.639,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3292315993518.3755,
+        3383085980420.639,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "Biharm6_xx": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        2.280428956679184e+28,
+        2.434896197563021e+28,
+        2.5995731106367145e+28,
+        2.7751110551418154e+28,
+        2.9622007895906975e+28,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        2.280428956679184e+28,
+        2.434896197563021e+28,
+        2.5995731106367145e+28,
+        2.7751110551418154e+28,
+        2.9622007895906975e+28,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        2.280428956679184e+28,
+        2.434896197563021e+28,
+        2.5995731106367145e+28,
+        2.7751110551418154e+28,
+        2.9622007895906975e+28,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        2.280428956679184e+28,
+        2.434896197563021e+28,
+        2.5995731106367145e+28,
+        2.7751110551418154e+28,
+        2.9622007895906975e+28,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        2.280428956679184e+28,
+        2.434896197563021e+28,
+        2.5995731106367145e+28,
+        2.7751110551418154e+28,
+        2.9622007895906975e+28,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "m_const_leithy": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        12698.027829318069,
+        12837.494147921558,
+        12978.281487711713,
+        13120.39503878967,
+        13263.839731611992,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        12698.027829318069,
+        12837.494147921558,
+        12978.281487711713,
+        13120.39503878967,
+        13263.839731611992,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        12698.027829318069,
+        12837.494147921558,
+        12978.281487711713,
+        13120.39503878967,
+        13263.839731611992,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        12698.027829318069,
+        12837.494147921558,
+        12978.281487711713,
+        13120.39503878967,
+        13263.839731611992,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        12698.027829318069,
+        12837.494147921558,
+        12978.281487711713,
+        13120.39503878967,
+        13263.839731611992,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "m_leithy_max": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        5.684096844978413e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        5.684096844978413e-09,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "reduction_xx": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "reduction_xy": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "c_K": 1.0,
+      "h_neglect": 9.999999999999999e-31,
+      "h_neglect3": 9.999999999999998e-91,
+      "inv_PI6": 0.0010401614732958528,
+      "Kh_bg_min": 0.0,
+      "leithy_depth": 1000.0,
+      "leithy_width": 500.0
+     },
+     "assertions": [
+      {
+       "variable": "dudx",
+       "time": 0.0,
+       "expected": -7.372776038243467e-07,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdy",
+       "time": 0.0,
+       "expected": 6.370491266381166e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xx",
+       "time": 0.0,
+       "expected": -8.009825164881584e-07,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudx_s",
+       "time": 0.0,
+       "expected": -6.714855698918297e-07,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdy_s",
+       "time": 0.0,
+       "expected": 1.1173585354826436e-07,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xx_s",
+       "time": 0.0,
+       "expected": -7.83221423440094e-07,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vert_vort_mag",
+       "time": 0.0,
+       "expected": 3.9266360633245004e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vert_vort_mag_s",
+       "time": 0.0,
+       "expected": 2.6125948321842444e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "m_leithy_raw",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hrat_min_h",
+       "time": 0.0,
+       "expected": 0.5,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "visc_rem_h",
+       "time": 0.0,
+       "expected": 1.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Ah_h",
+       "time": 0.0,
+       "expected": 1000000000000.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "str_xx",
+       "time": 0.0,
+       "expected": 0.011920025549892464,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdx",
+       "time": 0.0,
+       "expected": 1.8884499175682762e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudy",
+       "time": 0.0,
+       "expected": 1.6341553277477072e-07,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xy",
+       "time": 0.0,
+       "expected": 1.823000319504535e-07,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy",
+       "time": 0.0,
+       "expected": -1.4453103359908795e-07,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdx_s",
+       "time": 0.0,
+       "expected": -3.907816907815021e-09,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudy_s",
+       "time": 0.0,
+       "expected": 9.225618336664061e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xy_s",
+       "time": 0.0,
+       "expected": 8.83483664588256e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_s",
+       "time": 0.0,
+       "expected": -9.616400027445563e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dx",
+       "time": 0.0,
+       "expected": -5.568223865151129e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dy",
+       "time": 0.0,
+       "expected": -5.53793879369965e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dx_s",
+       "time": 0.0,
+       "expected": -3.704828423091015e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dy_s",
+       "time": 0.0,
+       "expected": -3.6846781927435974e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hq",
+       "time": 0.0,
+       "expected": 2.5005271479858524,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hrat_min_q",
+       "time": 0.0,
+       "expected": 0.9989770349037325,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "visc_rem_q",
+       "time": 0.0,
+       "expected": 1.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Ah_q",
+       "time": 0.0,
+       "expected": 1000000000000.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "str_xy",
+       "time": 0.0,
+       "expected": -0.0025033540448845134,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Del2u",
+       "time": 0.0,
+       "expected": 6.318159865322985e-11,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Del2v",
+       "time": 0.0,
+       "expected": 2.006730943409817e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "diffu",
+       "time": 0.0,
+       "expected": 4.279819762132771e-07,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "diffv",
+       "time": 0.0,
+       "expected": -6.312897035245904e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_u",
+       "time": 0.0,
+       "expected": 1.2517917260658638,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_v",
+       "time": 0.0,
+       "expected": 1.2517917260658638,
+       "coords": {
+        "i": 5,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudx",
+       "time": 0.0,
+       "expected": -8.621208186156724e-09,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdy",
+       "time": 0.0,
+       "expected": 1.00372063126753e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xx",
+       "time": 0.0,
+       "expected": -1.8658414498832023e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudx_s",
+       "time": 0.0,
+       "expected": -1.308982204164213e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdy_s",
+       "time": 0.0,
+       "expected": 1.0092004688777662e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xx_s",
+       "time": 0.0,
+       "expected": -2.318182673041979e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vert_vort_mag",
+       "time": 0.0,
+       "expected": 4.9321708462788286e-14,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vert_vort_mag_s",
+       "time": 0.0,
+       "expected": 6.400184654195834e-14,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "m_leithy_raw",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hrat_min_h",
+       "time": 0.0,
+       "expected": 0.5,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "visc_rem_h",
+       "time": 0.0,
+       "expected": 1.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Ah_h",
+       "time": 0.0,
+       "expected": 1000000000000.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "str_xx",
+       "time": 0.0,
+       "expected": 0.0005178745512019637,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdx",
+       "time": 0.0,
+       "expected": -1.91264505684633e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudy",
+       "time": 0.0,
+       "expected": -2.0941876645145407e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xy",
+       "time": 0.0,
+       "expected": -4.0068327213608706e-08,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy",
+       "time": 0.0,
+       "expected": 1.815426076682108e-09,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdx_s",
+       "time": 0.0,
+       "expected": 6.812033424979963e-10,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudy_s",
+       "time": 0.0,
+       "expected": -1.6745670634631032e-09,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xy_s",
+       "time": 0.0,
+       "expected": -9.933637209651068e-10,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_s",
+       "time": 0.0,
+       "expected": 2.3557704059610996e-09,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dx",
+       "time": 0.0,
+       "expected": 6.99413721321563e-14,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dy",
+       "time": 0.0,
+       "expected": 6.956096726630787e-14,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dx_s",
+       "time": 0.0,
+       "expected": 9.075875726230283e-14,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dy_s",
+       "time": 0.0,
+       "expected": 9.026512850112125e-14,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hq",
+       "time": 0.0,
+       "expected": 5.938897400471247,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hrat_min_q",
+       "time": 0.0,
+       "expected": 0.9999443509032835,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "visc_rem_q",
+       "time": 0.0,
+       "expected": 1.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Ah_q",
+       "time": 0.0,
+       "expected": 1000000000000.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "str_xy",
+       "time": 0.0,
+       "expected": 0.0015614358849439156,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Del2u",
+       "time": 0.0,
+       "expected": -1.5943075102151746e-13,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Del2v",
+       "time": 0.0,
+       "expected": -9.745818535437239e-13,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "diffu",
+       "time": 0.0,
+       "expected": -1.7021849032975184e-09,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "diffv",
+       "time": 0.0,
+       "expected": -6.8596419640046e-09,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_u",
+       "time": 0.0,
+       "expected": 2.969511229375251,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_v",
+       "time": 0.0,
+       "expected": 2.969511229375251,
+       "coords": {
+        "i": 5,
+        "j": 4,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudx",
+       "time": 0.0,
+       "expected": -3.9571440970353515e-13,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdy",
+       "time": 0.0,
+       "expected": 4.822267194915703e-13,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xx",
+       "time": 0.0,
+       "expected": -8.779411291951055e-13,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudx_s",
+       "time": 0.0,
+       "expected": 1.1019682672719755e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdy_s",
+       "time": 0.0,
+       "expected": 4.045475669419734e-14,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xx_s",
+       "time": 0.0,
+       "expected": 1.061513510577778e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vert_vort_mag",
+       "time": 0.0,
+       "expected": 2.885353757078209e-17,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vert_vort_mag_s",
+       "time": 0.0,
+       "expected": 2.776009432194791e-17,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "m_leithy_raw",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hrat_min_h",
+       "time": 0.0,
+       "expected": 0.5,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "visc_rem_h",
+       "time": 0.0,
+       "expected": 1.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Ah_h",
+       "time": 0.0,
+       "expected": 1000000000000.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "str_xx",
+       "time": 0.0,
+       "expected": 7.337163890059921e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdx",
+       "time": 0.0,
+       "expected": 6.199878894685985e-13,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudy",
+       "time": 0.0,
+       "expected": 1.6820245897999532e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xy",
+       "time": 0.0,
+       "expected": 2.3020124792685517e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy",
+       "time": 0.0,
+       "expected": -1.0620367003313548e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dvdx_s",
+       "time": 0.0,
+       "expected": 3.0382612768269775e-13,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "dudy_s",
+       "time": 0.0,
+       "expected": 1.3256155322659087e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "sh_xy_s",
+       "time": 0.0,
+       "expected": 1.6294416599486064e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_s",
+       "time": 0.0,
+       "expected": -1.021789404583211e-12,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dx",
+       "time": 0.0,
+       "expected": -4.09161821734092e-17,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dy",
+       "time": 0.0,
+       "expected": -4.069364271906026e-17,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dx_s",
+       "time": 0.0,
+       "expected": -3.9365608935870095e-17,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "vort_xy_dy_s",
+       "time": 0.0,
+       "expected": -3.915150291064091e-17,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hq",
+       "time": 0.0,
+       "expected": 0.0010000007254722908,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hrat_min_q",
+       "time": 0.0,
+       "expected": 0.9999719174460537,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "visc_rem_q",
+       "time": 0.0,
+       "expected": 1.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Ah_q",
+       "time": 0.0,
+       "expected": 1000000000000.0,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "str_xy",
+       "time": 0.0,
+       "expected": -1.1515451320198148e-11,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Del2u",
+       "time": 0.0,
+       "expected": 9.626373162290178e-17,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Del2v",
+       "time": 0.0,
+       "expected": -2.593526009976465e-17,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "diffu",
+       "time": 0.0,
+       "expected": 5.320262884585555e-13,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "diffv",
+       "time": 0.0,
+       "expected": -1.7242639903327554e-13,
+       "coords": {
+        "i": 5,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_u",
+       "time": 0.0,
+       "expected": 0.0004999889821831684,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_v",
+       "time": 0.0,
+       "expected": 0.0004999889821831684,
+       "coords": {
+        "i": 5,
+        "j": 4,
+        "k": 3
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "Ah_q",
+       "time": 0.0,
+       "expected": 250000000000.0,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hq",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "mask2dBu",
+       "time": 0.0,
+       "expected": 1.0,
+       "coords": {
+        "i": 5,
+        "j": 5
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
