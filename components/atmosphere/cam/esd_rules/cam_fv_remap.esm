@@ -1,0 +1,181 @@
+{
+ "esm": "2.3.0",
+ "metadata": {
+  "name": "cam_fv_remap_integral",
+  "description": "The CAM FV (lat-lon) dycore Lagrangian vertical remap, lowered exactly: ONE parametrized conservative-remap integral rule serving all six remapped fields (the virtual temperature pt1 over ln p, the three tracers q1_1/q1_2/q1_3 over p, and the two D-grid winds u1/v1 over the wall-averaged p grids), in the style of the MOM6 ALE rule (grids/mom6_cgrid/rules/mom6_ale_remap_integral.esm): it matches the per-target-cell integral of the PPM2M reconstruction, integral(ppm_recon(f, aL, aR, a6), var: layer, lower: index(z1, i), upper: index(z1, i + 1)), where the integrand is the PPM2M reconstruction of the field f with the per-layer coefficients aL/AR/A6 of f(s) = AL + s*((AR - AL) + A6*(1 - s)) (mapz_module.F90 ppm2m/kmppm, the a4_2/a4_3/a4_4 rows computed by the cam_fv_ppm_* templates of stage2/cam_fv_remap_templates.esm), and lowers it to the per-(j, i) overlap contribution of the shared cam_fv_remap_cell template (the overlap of source layer j with target layer i times the average of the PPM2M parabola over the overlap; the 1/h1 target-thickness factor is left OUTSIDE the integral by the consumer, as in mom6_ale_remap_integral). Free names resolved in the consuming model: z0 (the source layer edges: ln_pe1/pe1/pe0u/pe0v), z1 (the target layer edges: ln_pe2/pe2/pe3u/pe3v) and i (the target-cell faq loop symbol); the three tracer instances share the pe1/pe2 grids and are keyed apart by the i -> i2/i3 rebinds, the pt/u/v instances by their z1 rebinds (the rebind rewrites the match's ground literals together with the body, esm-spec 9.7.7). The source-cell sum over j is the enclosing faq reduction, exactly the target-cell walk of te_map.F90 map1_ppm / mapn_ppm_tracer. The source layer thickness h0j = z0(j + 1) - z0(j) is derived inside the rule from the edge pair (the Fortran thickness arrays dln1/delp1/dpu/dpv are exact edge differences; the model still computes them for the PPM2M chain).",
+  "tags": [
+   "eqesm:stage2",
+   "model:atmosphere",
+   "dynamics:vertical-remap"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CAM6 physics sources of the instrumented cam6_4_212 fork (components/cam/src/), the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   }
+  ],
+  "license": "MIT"
+ },
+ "expression_template_imports": [
+  {
+   "ref": "../cam_fv_remap_templates.esm"
+  }
+ ],
+ "expression_templates": {
+  "cam_fv_remap_integral": {
+   "params": [
+    "f",
+    "aL",
+    "aR",
+    "a6"
+   ],
+   "description": "Lowers integral(ppm_recon(f, aL, aR, a6), var: layer, lower: index(z1, i), upper: index(z1, i + 1)) \u2014 the per-target-cell integral of the PPM2M reconstruction of the source field f (mapz_module.F90 ppm2m, coefficients aL = a4_2 = AL, aR = a4_3 = AR, a6 = a4_4 = A6 of f(s) = AL + s*((AR-AL) + A6*(1-s))) \u2014 to the closed form cam_fv_remap_cell(z0j = index(z0, j), z1j = index(z0, j + 1), h0j = index(z0, j + 1) - index(z0, j), u0j = index(f, j), aLj = index(aL, j), aRj = index(aR, j), a6j = index(a6, j), L = index(z1, i), U = index(z1, i + 1)): the overlap of source cell j with target cell i times the average of the PPM2M parabola over the overlap (the map1_ppm / mapn_ppm_tracer walk of te_map.F90, F(s) = AL*s + (AR-AL+A6)*s^2/2 - A6*s^3/3). The match's ground literals z1 and i are the per-field rebind keys; the target thickness 1/h1 factor sits outside the integral in the consuming equation.",
+   "match": {
+    "op": "integral",
+    "args": [
+     {
+      "op": "ppm_recon",
+      "args": [
+       "f",
+       "aL",
+       "aR",
+       "a6"
+      ]
+     }
+    ],
+    "var": "layer",
+    "lower": {
+     "op": "index",
+     "args": [
+      "z1",
+      "i"
+     ]
+    },
+    "upper": {
+     "op": "index",
+     "args": [
+      "z1",
+      {
+       "op": "+",
+       "args": [
+        "i",
+        1
+       ]
+      }
+     ]
+    }
+   },
+   "where": {
+    "f": {
+     "shape": [
+      "layer"
+     ]
+    }
+   },
+   "body": {
+    "op": "apply_expression_template",
+    "args": [],
+    "name": "cam_fv_remap_cell",
+    "bindings": {
+     "z0j": {
+      "op": "index",
+      "args": [
+       "z0",
+       "j"
+      ]
+     },
+     "z1j": {
+      "op": "index",
+      "args": [
+       "z0",
+       {
+        "op": "+",
+        "args": [
+         "j",
+         1
+        ]
+       }
+      ]
+     },
+     "h0j": {
+      "op": "-",
+      "args": [
+       {
+        "op": "index",
+        "args": [
+         "z0",
+         {
+          "op": "+",
+          "args": [
+           "j",
+           1
+          ]
+         }
+        ]
+       },
+       {
+        "op": "index",
+        "args": [
+         "z0",
+         "j"
+        ]
+       }
+      ]
+     },
+     "u0j": {
+      "op": "index",
+      "args": [
+       "f",
+       "j"
+      ]
+     },
+     "aLj": {
+      "op": "index",
+      "args": [
+       "aL",
+       "j"
+      ]
+     },
+     "aRj": {
+      "op": "index",
+      "args": [
+       "aR",
+       "j"
+      ]
+     },
+     "a6j": {
+      "op": "index",
+      "args": [
+       "a6",
+       "j"
+      ]
+     },
+     "L": {
+      "op": "index",
+      "args": [
+       "z1",
+       "i"
+      ]
+     },
+     "U": {
+      "op": "index",
+      "args": [
+       "z1",
+       {
+        "op": "+",
+        "args": [
+         "i",
+         1
+        ]
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}
