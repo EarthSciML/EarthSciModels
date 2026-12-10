@@ -1,0 +1,1066 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cice_cap_coupling",
+  "description": "Coupling library (esm-spec section 10.9) of the CICE internal edges: the 59 variable_map edges that wire the IceCap (cice_coupling.esm, the nuopc cap renames/scaling/export aggregation of ice_import_export.F90), Control (the ice_step orchestration of CICE_RunMod.F90:109-369 via ice_step_mod.F90: the ndtd subcycle dt_dyn and the constant atmo boundary layer), Thermodynamics (cice_thermodynamics.esm, the BL99 column physics), Dynamics (cice_dynamics.esm, the EVP momentum balance) and Transport (cice_transport.esm, the per-category advection) mounts exactly as the CICE driver passes fields between its physics steps. Import with a coupling_import entry binding all five roles; both the cice.esm assembly (roles bound to its top-level same-named mounts) and a stage-3 orchestration mounting the CICE physics (roles bound to its same-named top-level mounts) import this library, so the internal wiring is authored once and reused by reference. The roles carry no structural contract: each edge's scoped references check, at flatten, that the bound component exposes the referenced variables (unresolved_scoped_ref otherwise). The edges are the former inline coupling array of cice.esm (gap G7, stage3/README-eqesm.md), moved verbatim: the cap state fields (potT, Qa, rhoa, the four shortwave bands, flw, sst, sss, frzmlt, frain, fsnow, uocn, vocn, ss_tltx, ss_tlty) into Thermodynamics and Dynamics; the transport-owned mass states aicen/vicen/vsnon into Thermodynamics, Dynamics, and the cap aggregation; the thermodynamics-owned enthalpy states qicen/qsnon into the Transport tracers; the dynamics-owned velocity uvel/vvel into Transport and the full ocean stress taux/tauy into the cap's Fioi_taux/tauy sign flip and the thermodynamics' ustar; and the per-category thermodynamics fluxes and albedos into the cap's export aggregation. The shape-mismatched edges (3x5 dynamics/transport to the single-cell Thermodynamics/IceCap) carry faq full-map broadcast and single-cell select transforms (index of the traced cell (2,2) = global (3,5) inside a faq over ncat; the native compiler requires the full-rank index form).",
+  "tags": [
+   "eqesm:stage2",
+   "cryosphere",
+   "cice",
+   "coupling"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CICE (Los Alamos Sea Ice Model), ESCOMP/CESM components/cice (the instrumented fork stage1/EqESM-cesm-cice branch instrument/cice-dumps) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ],
+  "license": "MIT"
+ },
+ "coupling_roles": {
+  "IceCap": {
+   "description": "the CICE nuopc cap (cice_coupling.esm, ice_import_export.F90): the med<->ice renames, the med2mod/mod2med areacor scaling, and the merge_fluxes export aggregation"
+  },
+  "Control": {
+   "description": "the ice_step orchestration (CICE_RunMod.F90:109-369 via ice_step_mod.F90): the ndtd subcycle dt_dyn and the constant atmo boundary layer"
+  },
+  "Thermodynamics": {
+   "description": "the BL99 column physics (cice_thermodynamics.esm): prep_radiation shortwave/albedo, step_therm1 vertical conduction and surface energy balance, step_therm2 growth/melt/ponds and the ocean heat/fresh/salt fluxes"
+  },
+  "Dynamics": {
+   "description": "the EVP momentum balance and stress relaxation of step_dyn_horiz (cice_dynamics.esm)"
+  },
+  "Transport": {
+   "description": "the per-category conservative advection of the incremental-remap scheme (cice_transport.esm)"
+  }
+ },
+ "coupling": [
+  {
+   "type": "variable_map",
+   "from": "IceCap.uatm",
+   "to": "Control.uatm",
+   "transform": "param_to_var",
+   "description": "x wind into the atmo boundary layer (ice_import Sa_u)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.vatm",
+   "to": "Control.vatm",
+   "transform": "param_to_var",
+   "description": "y wind into the atmo boundary layer (ice_import Sa_v)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.rhoa",
+   "to": "Control.rhoa",
+   "transform": "param_to_var",
+   "description": "air density into the atmo boundary layer (ice_import Sa_dens or the Sa_pbot branch)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Control.dt",
+   "to": "Thermodynamics.dt",
+   "transform": "param_to_var",
+   "description": "column-physics timestep (step_therm1/2, CICE_RunMod.F90:240-252)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Control.dt_dyn",
+   "to": "Dynamics.dt",
+   "transform": "param_to_var",
+   "description": "dynamics timestep of the ndtd subcycle loop (step_dyn_horiz, CICE_RunMod.F90:279)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Control.strairx",
+   "to": "Dynamics.strairx",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i",
+     "j"
+    ],
+    "expr": "Control.strairx",
+    "args": [
+     "Control.strairx"
+    ],
+    "ranges": {
+     "i": {
+      "from": "i"
+     },
+     "j": {
+      "from": "j"
+     }
+    }
+   },
+   "description": "T-point air-ice stress mapped to the U-point momentum balance (grid_average_X2Y of strairxT, ice_dyn_evp.F90:474-475; the single-cell value broadcast over the traced 3x5 dynamics grid by the faq full-map transform)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Control.strairy",
+   "to": "Dynamics.strairy",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i",
+     "j"
+    ],
+    "expr": "Control.strairy",
+    "args": [
+     "Control.strairy"
+    ],
+    "ranges": {
+     "i": {
+      "from": "i"
+     },
+     "j": {
+      "from": "j"
+     }
+    }
+   },
+   "description": "T-point air-ice stress mapped to the U-point momentum balance (broadcast over the 3x5 grid)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Control.strairx",
+   "to": "IceCap.strairxT",
+   "transform": "param_to_var",
+   "description": "T-point air-ice stress into the Faii_taux export (merge_fluxes strairxT, icepack_flux.F90:187-189)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Control.strairy",
+   "to": "IceCap.strairyT",
+   "transform": "param_to_var",
+   "description": "T-point air-ice stress into the Faii_tauy export"
+  },
+  {
+   "type": "variable_map",
+   "from": "Control.shcoef",
+   "to": "Thermodynamics.shcoef",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "Control.shcoef",
+    "args": [
+     "Control.shcoef"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "sensible-heat transfer coefficient into the surface energy balance (atmo_boundary_const F90:493; the single-cell value broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Control.lhcoef",
+   "to": "Thermodynamics.lhcoef",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "Control.lhcoef",
+    "args": [
+     "Control.lhcoef"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "latent-heat transfer coefficient into the surface energy balance (F90:494; broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.potT",
+   "to": "Thermodynamics.potT",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.potT",
+    "args": [
+     "IceCap.potT"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "air potential temperature into the surface energy balance (ice_import Sa_ptem or the Sa_pbot branch; the single-cell value broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.Qa",
+   "to": "Thermodynamics.Qa",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.Qa",
+    "args": [
+     "IceCap.Qa"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "air specific humidity into the surface energy balance (ice_import Sa_shum; broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.rhoa",
+   "to": "Thermodynamics.rhoa",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.rhoa",
+    "args": [
+     "IceCap.rhoa"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "air density into the saturation humidity and surface energy balance (broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.swvdr",
+   "to": "Thermodynamics.swvdr",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.swvdr",
+    "args": [
+     "IceCap.swvdr"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "visible direct shortwave into the absorbed_solar/prep_radiation step (broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.swvdf",
+   "to": "Thermodynamics.swvdf",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.swvdf",
+    "args": [
+     "IceCap.swvdf"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "visible diffuse shortwave into prep_radiation (broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.swidr",
+   "to": "Thermodynamics.swidr",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.swidr",
+    "args": [
+     "IceCap.swidr"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "near-IR direct shortwave into prep_radiation (broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.swidf",
+   "to": "Thermodynamics.swidf",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.swidf",
+    "args": [
+     "IceCap.swidf"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "near-IR diffuse shortwave into prep_radiation (broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.flw",
+   "to": "Thermodynamics.flw",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.flw",
+    "args": [
+     "IceCap.flw"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "downward longwave into the surface energy balance (ice_import Faxa_lwdn; broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.sst",
+   "to": "Thermodynamics.sst",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.sst",
+    "args": [
+     "IceCap.sst"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "sea surface temperature into the ocean heat flux fbot (ice_import So_t; broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.sss",
+   "to": "Thermodynamics.sss",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.sss",
+    "args": [
+     "IceCap.sss"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "sea surface salinity into the bottom liquidus (ice_import So_s; broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.frzmlt",
+   "to": "Thermodynamics.frzmlt",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.frzmlt",
+    "args": [
+     "IceCap.frzmlt"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "ocean-to-ice heat flux into fbot (ice_import Fioo_q; broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.frain",
+   "to": "Thermodynamics.frain",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.frain",
+    "args": [
+     "IceCap.frain"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "rain rate (kg/m2/s) into the melt-pond volume change (ice_import Faxa_rain scaled by med2mod_areacor in the cap, ice_import_export.F90:556-557; broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.fsnow",
+   "to": "Thermodynamics.fsnow",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": "IceCap.fsnow",
+    "args": [
+     "IceCap.fsnow"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "snowfall rate into the new-snow thickness (ice_import Faxa_snow; broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Transport.aicen",
+   "to": "Thermodynamics.aicen",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": {
+     "op": "index",
+     "args": [
+      "Transport.aicen",
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      "ncat"
+     ]
+    },
+    "args": [
+     "Transport.aicen"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "advected category area into the column physics (the Fortran advects aicen before step_therm1 of the next step; the single-cell skeleton selects the traced cell (2,2) = global (3,5), keeping the ncat axis)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Transport.vicen",
+   "to": "Thermodynamics.vicen",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": {
+     "op": "index",
+     "args": [
+      "Transport.vicen",
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      "ncat"
+     ]
+    },
+    "args": [
+     "Transport.vicen"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "advected category ice volume into the column physics (single-cell select of the traced cell (2,2) = global (3,5), keeping the ncat axis)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Transport.vsnon",
+   "to": "Thermodynamics.vsnon",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": {
+     "op": "index",
+     "args": [
+      "Transport.vsnon",
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      "ncat"
+     ]
+    },
+    "args": [
+     "Transport.vsnon"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "advected category snow volume into the column physics (single-cell select of the traced cell (2,2) = global (3,5), keeping the ncat axis)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Transport.aicen",
+   "to": "Dynamics.aicen",
+   "transform": "param_to_var",
+   "description": "category area into the strength and stress aggregation (aice = sum_n aicen)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Transport.vicen",
+   "to": "Dynamics.vicen",
+   "transform": "param_to_var",
+   "description": "category ice volume into the strength and mass aggregation"
+  },
+  {
+   "type": "variable_map",
+   "from": "Transport.vsnon",
+   "to": "Dynamics.vsnon",
+   "transform": "param_to_var",
+   "description": "category snow volume into the mass aggregation Tmass"
+  },
+  {
+   "type": "variable_map",
+   "from": "Transport.aicen",
+   "to": "IceCap.aicen",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": {
+     "op": "index",
+     "args": [
+      "Transport.aicen",
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      "ncat"
+     ]
+    },
+    "args": [
+     "Transport.aicen"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "category area into the export aggregation (ailohi, Tsrf, fluxes; single-cell select of the traced cell (2,2) = global (3,5), keeping the ncat axis)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Transport.vicen",
+   "to": "IceCap.vicen",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": {
+     "op": "index",
+     "args": [
+      "Transport.vicen",
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      "ncat"
+     ]
+    },
+    "args": [
+     "Transport.vicen"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "category ice volume into the Si_vice export (single-cell select of the traced cell (2,2) = global (3,5), keeping the ncat axis)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Transport.vsnon",
+   "to": "IceCap.vsnon",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": {
+     "op": "index",
+     "args": [
+      "Transport.vsnon",
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      "ncat"
+     ]
+    },
+    "args": [
+     "Transport.vsnon"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "category snow volume into the Si_vsno/Si_snowh exports (single-cell select of the traced cell (2,2) = global (3,5), keeping the ncat axis)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.qicen",
+   "to": "Transport.qicen_in",
+   "transform": "param_to_var",
+   "description": "updated ice enthalpy into the advected tracer nt_qice input (the transport advects the product vqicen = vicen*qicen and recovers the transported state as Transport.qicen_adv = vqicen/vicen, cice_transport.esm)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.qsnon",
+   "to": "Transport.qsnon_in",
+   "transform": "param_to_var",
+   "description": "updated snow enthalpy into the advected tracer nt_qsno input (the transported snow enthalpy state is recovered as Transport.qsnon_adv = vsqsnon/vsnon, cice_transport.esm)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dynamics.uvel",
+   "to": "Transport.uvel",
+   "transform": "param_to_var",
+   "description": "B-grid x velocity into the remap advection (ice_HaloUpdate of uvel before transport, ice_transport_driver.F90:430-445)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dynamics.vvel",
+   "to": "Transport.vvel",
+   "transform": "param_to_var",
+   "description": "B-grid y velocity into the remap advection"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.uocn",
+   "to": "Dynamics.uocn",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i",
+     "j"
+    ],
+    "expr": "IceCap.uocn",
+    "args": [
+     "IceCap.uocn"
+    ],
+    "ranges": {
+     "i": {
+      "from": "i"
+     },
+     "j": {
+      "from": "j"
+     }
+    }
+   },
+   "description": "ocean surface current into the ocean stress vrel (ice_import So_u; the single-cell value broadcast over the traced 3x5 dynamics grid)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.vocn",
+   "to": "Dynamics.vocn",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i",
+     "j"
+    ],
+    "expr": "IceCap.vocn",
+    "args": [
+     "IceCap.vocn"
+    ],
+    "ranges": {
+     "i": {
+      "from": "i"
+     },
+     "j": {
+      "from": "j"
+     }
+    }
+   },
+   "description": "ocean surface current into the ocean stress vrel (ice_import So_v; broadcast over the traced 3x5 dynamics grid)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.ss_tltx",
+   "to": "Dynamics.ss_tltx",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i",
+     "j"
+    ],
+    "expr": "IceCap.ss_tltx",
+    "args": [
+     "IceCap.ss_tltx"
+    ],
+    "ranges": {
+     "i": {
+      "from": "i"
+     },
+     "j": {
+      "from": "j"
+     }
+    }
+   },
+   "description": "sea-surface slope into the tilt stress (ice_import So_dhdx; broadcast over the traced 3x5 dynamics grid)"
+  },
+  {
+   "type": "variable_map",
+   "from": "IceCap.ss_tlty",
+   "to": "Dynamics.ss_tlty",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i",
+     "j"
+    ],
+    "expr": "IceCap.ss_tlty",
+    "args": [
+     "IceCap.ss_tlty"
+    ],
+    "ranges": {
+     "i": {
+      "from": "i"
+     },
+     "j": {
+      "from": "j"
+     }
+    }
+   },
+   "description": "sea-surface slope into the tilt stress (ice_import So_dhdy; broadcast over the traced 3x5 dynamics grid)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dynamics.taux",
+   "to": "Thermodynamics.strocnxT",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": {
+     "op": "index",
+     "args": [
+      "Dynamics.taux",
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      }
+     ]
+    },
+    "args": [
+     "Dynamics.taux"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "full ocean stress into the ustar of fbot (the single-cell skeleton collapses the T-point average of strocnxU/aiU of step_dyn_horiz, ice_step_mod.F90:1051-1072, to the traced cell's NE-corner U point (2,2), broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dynamics.tauy",
+   "to": "Thermodynamics.strocnyT",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "ncat"
+    ],
+    "expr": {
+     "op": "index",
+     "args": [
+      "Dynamics.tauy",
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      },
+      {
+       "op": "const",
+       "args": [],
+       "value": 2,
+       "units": "1"
+      }
+     ]
+    },
+    "args": [
+     "Dynamics.tauy"
+    ],
+    "ranges": {
+     "ncat": {
+      "from": "ncat"
+     }
+    }
+   },
+   "description": "full ocean stress into the ustar of fbot (traced cell's NE-corner U point (2,2), broadcast over the ncat categories)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dynamics.taux",
+   "to": "IceCap.strocnxT",
+   "transform": {
+    "op": "index",
+    "args": [
+     "Dynamics.taux",
+     {
+      "op": "const",
+      "args": [],
+      "value": 2,
+      "units": "1"
+     },
+     {
+      "op": "const",
+      "args": [],
+      "value": 2,
+      "units": "1"
+     }
+    ]
+   },
+   "description": "full ocean stress into the Fioi_taux sign flip (tauxo = -strocnxT_iavg, ice_import_export.F90:966-968; the T-point average collapsed to the traced cell's NE-corner U point (2,2))"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dynamics.tauy",
+   "to": "IceCap.strocnyT",
+   "transform": {
+    "op": "index",
+    "args": [
+     "Dynamics.tauy",
+     {
+      "op": "const",
+      "args": [],
+      "value": 2,
+      "units": "1"
+     },
+     {
+      "op": "const",
+      "args": [],
+      "value": 2,
+      "units": "1"
+     }
+    ]
+   },
+   "description": "full ocean stress into the Fioi_tauy sign flip (T-point average collapsed to the traced cell's NE-corner U point (2,2))"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.Tsfc",
+   "to": "IceCap.Tsfc",
+   "transform": "param_to_var",
+   "description": "per-category surface temperature into the Tsrf export aggregation (trcr(:,nt_Tsfc) of icepack_aggregate)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.flatn",
+   "to": "IceCap.flatn",
+   "transform": "param_to_var",
+   "description": "per-category latent heat flux into the Faii_lat aggregation (icepack_flux.F90:206)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.fsensn",
+   "to": "IceCap.fsensn",
+   "transform": "param_to_var",
+   "description": "per-category sensible heat flux into the Faii_sen aggregation (F90:204)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.swabs",
+   "to": "IceCap.swabs",
+   "transform": "param_to_var",
+   "description": "per-category absorbed shortwave into the Faii_swnet aggregation (F90:210)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.flwoutn",
+   "to": "IceCap.flwoutn",
+   "transform": "param_to_var",
+   "description": "per-category outgoing longwave into the Faii_lwup aggregation (F90:213-215)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.evapn",
+   "to": "IceCap.evapn",
+   "transform": "param_to_var",
+   "description": "per-category sublimation/condensation flux into the Faii_evap aggregation (F90:219)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.fswthrun",
+   "to": "IceCap.fswthrun",
+   "transform": "param_to_var",
+   "description": "per-category transmitted shortwave into the Fioi_swpen aggregation (F90:247)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.fhocnn",
+   "to": "IceCap.fhocnn",
+   "transform": "param_to_var",
+   "description": "per-category ocean heat flux into the Fioi_melth aggregation (F90:253)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.freshn",
+   "to": "IceCap.freshn",
+   "transform": "param_to_var",
+   "description": "per-category fresh-water flux into the Fioi_meltw aggregation (F90:255)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.fsaltn",
+   "to": "IceCap.fsaltn",
+   "transform": "param_to_var",
+   "description": "per-category salt flux into the Fioi_salt aggregation (F90:257)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.alvdrn",
+   "to": "IceCap.alvdrn",
+   "transform": "param_to_var",
+   "description": "per-category visible-direct albedo into the Si_avsdr aggregation"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.alidrn",
+   "to": "IceCap.alidrn",
+   "transform": "param_to_var",
+   "description": "per-category near-IR-direct albedo into the Si_anidr aggregation"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.alvdfn",
+   "to": "IceCap.alvdfn",
+   "transform": "param_to_var",
+   "description": "per-category visible-diffuse albedo into the Si_avsdf aggregation"
+  },
+  {
+   "type": "variable_map",
+   "from": "Thermodynamics.alidfn",
+   "to": "IceCap.alidfn",
+   "transform": "param_to_var",
+   "description": "per-category near-IR-diffuse albedo into the Si_anidf aggregation"
+  }
+ ]
+}
