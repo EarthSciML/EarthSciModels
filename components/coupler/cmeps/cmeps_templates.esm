@@ -1,5 +1,5 @@
 {
- "esm": "1.3.0",
+ "esm": "2.0.0",
  "metadata": {
   "name": "cmeps_templates",
   "description": "Expression-template library for the CMEPS atmosphere-ocean bulk flux computation (stage 2 of the EqESM project): the pointwise laws of flux_atmOcn_large in cesm/flux_atmocn/flux_atmocn_Large.F90 (the Large & Pond / Large & Yeager scheme of the CESM mediator, cesm3.0-alphabranch checkout), transcribed exactly for use by the cmeps_aoflux component. The library carries (a) the Goff & Gratch (1946) saturation vapor pressure over water of shr_wv_sat_qsat_liquid (share/src/shr_wv_sat_mod.F90:942-956, the aofluxes_use_shr_wv_sat = .true. branch of flux_atmocn_Large.F90:217-225; tboil = 373.16 K hard-coded as in the Fortran, wv_sat_use_tables = .false. in the traced run so the analytic form is used, not the lookup table), (b) the saturation specific humidity conversion of shr_wv_sat_svp_to_qsat (shr_wv_sat_mod.F90:351-363: qs = epsilo*es/(p - omeps*es) with the p <= es guard that sets qs = 1, epsilo = 18.016/28.966 and omeps = 1 - epsilo), (c) the Large & Yeager (2009) neutral 10-m drag coefficient cdn(U) = 0.0027/min(33,U) + 0.000142 + 0.0000764*min(33,U) - 3.14807e-13*min(33,U)^6 (flux_atmocn_Large.F90:153-154), (d) the Paulson (1970) unstable stability functions psimhu(x) = log((1+x*(2+x))*(1+x^2)/8) - 2*atan(x) + 1.571 and psixhu(x) = 2*log((1+x^2)/2) (F90:163-164), (e) the combined stable/unstable psi_m and psi_h of F90:258-259 (psi = -5*hol*stable + (1-stable)*psi_unstable(xqq)), (f) the Monin-Obukhov stability parameter hol = karman*g*zbot*(tstar/thbot + qstar/(1/zvir + qbot))/ustar^2 of F90:252-253 as the unclamped stability_parameter, with the CESM constants karman = 0.4, g = 9.80616 m/s^2 and zvir = 28.966/18.016 - 1 as named parameters (shr_const_mod.F90:32, 21, 31), and the sign-preserving |hol| <= 10 clamp of F90:254 as the separate stability_parameter_clamp (sign(hol_raw)*min(|hol_raw|,10)) so the raw value is available to the composed iteration, (g) the exchange-coefficient shift from the 10-m neutral reference to the measurement height c/(1 + c/karman*(alz - psi)) (F90:282-284) and its clamped variant with max(c/karman*(alz - psi), -0.5) used for the wind-speed shift of F90:272, both with karman as a named parameter, and (h) the neutral heat coefficient rhn = (1-stable)*0.0327 + stable*0.018 (F90:238); (i) the solar geometry of the ocean-albedo phase (med_phases_ocnalb_run in mediator/med_phases_ocnalb_mod.F90 with the orbit of shr_orb_decl in share/src/shr_orb_mod.F90:736-814): earth_true_longitude/solar_declination/earth_sun_distance_factor (the Berger 1978 mean-longitude series of shr_orb_decl F90:762-797, ve = 80.5 and dayspy = 365 as in the Fortran) and solar_zenith_cosine (shr_orb_cosz F90:110-159, the no-dt_avg branch); (j) the ocean albedo laws of med_phases_ocnalb_run: briegleb_direct_albedo (F90:500-502), taylor_direct_albedo (F90:505, unpinned: the traced run uses the Briegleb scheme), the ocean_albedo_scheme selection and the full ocean_albedo_visible / ocean_albedo_nearinfrared laws of F90:453-518 (the flux_albav and use_min_albedo branches and the dark-side 1.0 are unpinned by the traced run, which is Briegleb day-side with flux_albav = .false., use_min_albedo = .false.); and (k) the merge laws of the ocean exports (med_phases_prep_ocn_mod.F90): scaled_fraction (the ifrac_scaled/ofrac_scaled/ifracr_scaled/ofracr_scaled of F90:800-813 with the exact frac_sum /= 0 guard), fraction_weighted_sum (the med_merge dp = dp + src*weight accumulation of med_merge_mod.F90:405-412 applied with the esmFldsExchange_cesm_mod.F90 weights; the three-source atmosphere-export merges of med_phases_prep_atm compose it twice - (land*land_frac + ice*ice_frac)*1 + ocean*ocean_frac, see cmeps_prep_atm.esm) and shortwave_band (the c1..c4 band split of F90:830-834; the Fortran literals 0.285/0.215 carry no _r8 suffix and are therefore SINGLE-precision literals promoted to r8 - 0.2849999964237213134765625 and 0.2150000035762786865234375 - pinned by every traced row of the merge dump). All coefficients carry their SI dimensions (the empirical cdn coefficients are declared m/s, s/m, (s/m)^6 so the products close as dimensionless; the Goff-Gratch 100 is declared Pa since the 10^() factor is dimensionless, with the hPa-to-Pa role documented in the description). All templates are match-less and invoked by name via apply_expression_template with bindings; the shared-math dependencies (psi_momentum -> psimhu_unstable, psi_scalar -> psixhu_unstable) are body references checked as an acyclic DAG at import (esm-spec 9.7.3). Reference: stage1/cesm/components/cmeps/cesm/flux_atmocn/flux_atmocn_Large.F90 and stage1/cesm/share/src/shr_wv_sat_mod.F90.",
@@ -953,7 +953,7 @@
    }
   },
   "frozen_state_select": {
-   "description": "Frozen-state selection for the unrolled stability iteration of cmeps_aoflux_step: frozen = frozen_prev when the previous update already converged (conv = 1), else the freshly passed value. The AoFluxStep applies it to its 4 state INPUTS (ustar_prev/tstar_prev/qstar_prev/rdn_prev), not to its outputs: the Fortran do-while of flux_atmocn_Large.F90:242-290 exits at the FIRST update that satisfies |(ustar_k - ustar_{k-1})/ustar_k| <= flux_convergence, leaving the exit-state fields of update k, which are functions of the pre-converged state (the update k-1 outputs) plus the fixed fields. The input state of the first passing update must therefore be pinned and carried unchanged through the remaining updates of the unrolled chain (the iteration states do not repeat after convergence: on the pinned rows ustar_2 differs from ustar_4 at the 1.8e-4 level), so the parent's 6th mount exit can be fed the pinned 4-input state and recompute the 15 exit-state fields bit-identically. Each unrolled update threads the previous frozen state and the previous convergence flag; on every reachable trajectory of this contraction map the flags are prefix-0s-then-1s, so the 5th mount's frozen outputs are the input state of the first-converged update — and in the no-convergence case conv stays 0 throughout, so the fresh 4th-update values are selected, which reproduce the 5th update through the exit mount, exactly what the do-while leaves after its final pass.",
+   "description": "Frozen-state selection for the unrolled stability iteration of cmeps_aoflux_step: frozen = frozen_prev when the previous update already converged (conv = 1), else the freshly passed value. The AoFluxStep applies it to its 4 state INPUTS (ustar_prev/tstar_prev/qstar_prev/rdn_prev), not to its outputs: the Fortran do-while of flux_atmocn_Large.F90:242-290 exits at the FIRST update that satisfies |(ustar_k - ustar_{k-1})/ustar_k| <= flux_convergence, leaving the exit-state fields of update k, which are functions of the pre-converged state (the update k-1 outputs) plus the fixed fields. The input state of the first passing update must therefore be pinned and carried unchanged through the remaining updates of the unrolled chain (the iteration states do not repeat after convergence: on the pinned rows ustar_2 differs from ustar_4 at the 1.8e-4 level), so the parent's 6th mount exit can be fed the pinned 4-input state and recompute the 15 exit-state fields bit-identically. Each unrolled update threads the previous frozen state and the previous convergence flag; on every reachable trajectory of this contraction map the flags are prefix-0s-then-1s, so the 5th mount's frozen outputs are the input state of the first-converged update \u2014 and in the no-convergence case conv stays 0 throughout, so the fresh 4th-update values are selected, which reproduce the 5th update through the exit mount, exactly what the do-while leaves after its final pass.",
    "params": [
     "value",
     "frozen",
@@ -1829,7 +1829,7 @@
    }
   },
   "shortwave_band": {
-   "description": "Shortwave band split of the net ocean shortwave (med_phases_prep_ocn_mod.F90:830-834, the import_swpen_by_bands = .false. branch of the traced run): Foxx_swnet_vdr/vdf/idr/idf = c*Foxx_swnet with the c1..c4 coefficients bound at the call site. The Fortran literals c1 = 0.285 and c3 = 0.215 carry NO _r8 kind suffix, so they are SINGLE-precision literals promoted to r8: 0.285f = 0.2849999964237213134765625 and 0.215f = 0.2150000035762786865234375 (pinned by the dump: every traced row has vdr/swnet = 0.28499999642372131). The import_swpen_by_bands = .true. per-band branch (F90:824-827) is not exercised by the traced run (the SICE data-ice component does not export Fioi_swpen_vdr/vdf/idr/idf).",
+   "description": "Shortwave band split of the net ocean shortwave (med_phases_prep_ocn_mod.F90:830-834, the import_swpen_by_bands = .false. branch of the SICE traced run): Foxx_swnet_vdr/vdf/idr/idf = c*Foxx_swnet with the c1..c4 coefficients bound at the call site. The Fortran literals c1 = 0.285 and c3 = 0.215 carry NO _r8 kind suffix, so they are SINGLE-precision literals promoted to r8: 0.285f = 0.2849999964237213134765625 and 0.215f = 0.2150000035762786865234375 (pinned by the dump: every traced row has vdr/swnet = 0.28499999642372131). The import_swpen_by_bands = .true. per-band branch (F90:824-827) is not exercised by the SICE traced run (the SICE data-ice component does not export Fioi_swpen_vdr/vdf/idr/idf); the pocn run (CICE) does export the per-band fields and exercises that branch through shortwave_band_penetrating in the OcnMergePocn model.",
    "params": [
     "swnet",
     "coefficient"
@@ -1839,6 +1839,52 @@
     "args": [
      "coefficient",
      "swnet"
+    ]
+   }
+  },
+  "shortwave_band_penetrating": {
+   "description": "Shortwave penetrating to the ocean in one band pair, split by surface (med_phases_prep_ocn_mod.F90:824-827, the import_swpen_by_bands = .true. branch of the custom computation, exercised by the pocn run: the CICE-coupled case exports the per-band Fioi_swpen_vdr/vdf/idr/idf that the SICE data-ice component does not): sw_dr*(1 - alb)*ofracr_scaled + swpen*ifrac_scaled - the band's direct/diffuse downwelling shortwave attenuated by the matching ocean albedo and weighted by the open-ocean radiation fraction, plus the band's penetrating shortwave weighted by the ice fraction, the per-band companion of the Foxx_swnet total of F90:814. The four band laws bind their own (sw_dr, alb, swpen) triple: (Faxa_swvdr, So_avsdr, Fioi_swpen_vdr) for the visible direct band, (Faxa_swvdf, So_avsdf, Fioi_swpen_vdf) for the visible diffuse band, (Faxa_swndr, So_anidr, Fioi_swpen_idr) and (Faxa_swndf, So_anidf, Fioi_swpen_idf) for the near-infrared direct/diffuse bands.",
+   "params": [
+    "sw_dr",
+    "swpen",
+    "alb",
+    "ofracr_scaled",
+    "ifrac_scaled"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "sw_dr",
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           "alb"
+          ]
+         }
+        ]
+       },
+       "ofracr_scaled"
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "swpen",
+       "ifrac_scaled"
+      ]
+     }
     ]
    }
   },
@@ -1910,6 +1956,109 @@
       ]
      },
      "ofrac"
+    ]
+   }
+  },
+  "ocean_water_enthalpy_flux": {
+   "description": "Enthalpy flux of liquid water at the ocean surface temperature (med_phases_prep_ocn_enthalpy_med_computation, mediator/med_phases_prep_ocn_mod.F90:262, 266, 268): h = max(tocn - tkfrz, 0)*flux*cpsw - the mass flux (rain, liquid runoff, or condensation) entering the ocean carrying the heat of liquid water at tocn above the freezing point, zero when tocn <= tkfrz (the 'Need max to ensure that will not have an enthalpy contribution if the water is below 0C' guard of the Fortran). The max picks the above-freezing branch; tkfrz/cpsw are the shr_const_mod.F90 constants declared at the call site (tkfrz = 273.15 K, cpsw = 3.996e3 J/kg/K, the med_constants re-exports). Shared by the hrain (flux = Faxa_rain), hcond (flux = max(Foxx_evap, 0)) and hrofl/hrofl_glc (flux = Foxx_rofl/Forr_rofl_glc) laws of the OcnEnthalpy component.",
+   "params": [
+    "t",
+    "flux",
+    "tkfrz",
+    "cp"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "max",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           "t",
+           "tkfrz"
+          ]
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "K"
+         }
+        ]
+       },
+       "flux"
+      ]
+     },
+     "cp"
+    ]
+   }
+  },
+  "ocean_freezing_enthalpy_flux": {
+   "description": "Enthalpy flux of frozen water at the ocean surface temperature (med_phases_prep_ocn_enthalpy_med_computation, mediator/med_phases_prep_ocn_mod.F90:263): h = min(tocn - tkfrz, 0)*flux*cpsw - the mass flux (snow, or the meltwater that the sea-ice model already accounts for) carrying the heat deficit of water at tocn below the freezing point, zero when tocn >= tkfrz. The min picks the below-freezing branch; tkfrz/cpsw are the shr_const_mod.F90 constants declared at the call site (tkfrz = 273.15 K, cpsw = 3.996e3 J/kg/K). Applied to the hsnow law of the OcnEnthalpy component (flux = Faxa_snow).",
+   "params": [
+    "t",
+    "flux",
+    "tkfrz",
+    "cp"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "min",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           "t",
+           "tkfrz"
+          ]
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "K"
+         }
+        ]
+       },
+       "flux"
+      ]
+     },
+     "cp"
+    ]
+   }
+  },
+  "ocean_ice_runoff_enthalpy_flux": {
+   "description": "Enthalpy flux of frozen (iceberg/land-ice) runoff (med_phases_prep_ocn_enthalpy_med_computation, mediator/med_phases_prep_ocn_mod.F90:269-270): h = -10*flux*cpice - the frozen-runoff mass flux carrying the heat deficit of ice at -10 C, the 'reasonable bulk temperature assumption for iceberg/land-ice runoff' of the Fortran comment (the -10 is a temperature in K, not a dimensionless coefficient, so it is declared [K] here and closes the law as an energy flux: K * kg/m2/s * J/kg/K = W/m2). cpice = 2.11727e3 J/kg/K (shr_const_mod.F90) is declared at the call site. Shared by the hrofi (flux = Foxx_rofi) and hrofi_glc (flux = Forr_rofi_glc) laws of the OcnEnthalpy component.",
+   "params": [
+    "flux",
+    "cp"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "const",
+        "args": [],
+        "value": -10.0,
+        "units": "K"
+       },
+       "flux"
+      ]
+     },
+     "cp"
     ]
    }
   }
