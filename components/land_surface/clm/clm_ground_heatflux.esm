@@ -1,0 +1,3992 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "clm_ground_heatflux",
+  "description": "CLM ground heat-flux surface boundary (stage 2 of the EqESM project): the GroundHeatFlux component of ComputeGroundHeatFluxAndDeriv in SoilTemperatureMod.F90:1545-1854 (ctsm5.4.063, cesm3.0-alphabranch checkout, fork commit 4edc6ab9e), transcribed exactly and pinned against the W7 stage-1 dump stage1/dumps/clm/clm_groundheatflux.csv (LID 261118-012827; 16 columns x 12 steps, one traced patch per column: p == c, wtcol = 1, snl = -9, urbpoi = 0, frac_sno_fluxes = 1, dlrad = 0). The component computes the net surface fluxes of the snow/soil temperature solve: the column-level longwave emission family (lwrad_emit = emg*sb*t_grnd^4, dlwrad_emit = 4*emg*sb*t_grnd^3 and the snow/soil/h2osfc emissivities of F90:1695-1704), the per-patch net flux eflx_gnet = sabg + dlrad + (1-frac_veg_nosno)*emg*forc_lwrad - lwrad_emit - (eflx_sh_grnd + qflx_evap_soi*htvp) with its snow/soil/h2osfc partition (:1715-1732), the balance check sabg_chk = frac_sno_fluxes*sabg_snow + (1-frac_sno_fluxes)*sabg_soil (:1720), the temperature derivative dgnetdT = -cgrnd - dlwrad_emit with cgrnd = cgrnds + htvp*cgrndl (:1776; the dumped cgrnd is reproduced exactly), the SNICAR top-layer fluxes eflx_gnet_top / eflx_gnet_snow_top with sabg_lyr(p, lyr_top) instead of the patch totals (:1807-1820), the wtcol-weighted column sums hs/hs_top/hs_top_snow/hs_soil/hs_h2osfc/dhsdT (:1777-1781, 1812-1820) and the per-layer absorbed solar sabg_lyr_col (:1822-1824). The column-level quantities of the Fortran (emg, forc_lwrad, t_grnd, the radiating temperatures, htvp) are replicated patch-wise: the traced rows carry p == c, so each patch holds its column's value, exactly as in clm_soilfluxes.esm. The urban branch of F90:1737-1775 (eflx_lwrad_net, transpiration and anthropogenic terms) is expressed as the urbp mask urbp*eflx_gnet_urban + (1-urbp)*eflx_gnet_nonurban on every flux (the partition fluxes equal eflx_gnet on urban patches, :1769-1774, 1827-1831) and is unpinned (no traced urban row). The snow-free branch is expressed by the top-layer pick: sabg_lyr_top is the faq singleton with the filter n == snl[p] + N_SNOW_MAX + 1, so snl = -9 selects position 1 (j = -8, top snow) and snl = 0 selects position N_SLYR (j = 1, top soil); only the snow branch is pinned. The slyr axis holds CLM layers j = -8..1 top-first: position n = 1..N_SLYR maps to j = n - N_SNOW_MAX (N_SNOW_MAX = |snl| = 9 of the traced run; the dump's sabg_lyr_m8..sabg_lyr_1 columns map onto it directly). The pinned rows cover the all-snow, dew-branch configuration only: frac_veg_nosno = 0, dlrad = 0, qflx_ev_snow == qflx_evap_soi, t_h2osfc == t_soisno_soil_top (no surface water), eflx_sh_snow == eflx_sh_grnd; the h2osfc and soil partition fluxes are pinned as partition values even though their sub-areas are absent. The dumped eflx_gnet_top / hs_top / hs_top_snow columns carry a +-1-ulp inconsistency against a recomputation from the dumped input columns (sabg_lyr included) on 25 of the 192 rows (a dump-stage sampling artifact, README-clm-ground-heatflux.md; e.g. step 6 p 8, step 12 p 1, step 12 p 8), far below the rel 1e-12 test tolerance: the pins use the values the component computes from the dumped sabg_lyr. The equations are written as math; the shared laws are imported by reference from ./clm_templates.esm (stefan_boltzmann_emission, stefan_boltzmann_emission_dT) and the component-local templates ground_net_flux (the :1716-1732 law), col_sum (the wtcol-weighted column reduction with the col_of_patch == col_of_sum filter; with one patch per traced column the sums reduce to the patch values) and the urbp branch applied as the stable_blend template of ./cmeps_templates.esm (urbp*u + (1-urbp)*n), imported by reference as in clm_twostream.esm.",
+  "tags": [
+   "eqesm:stage2",
+   "model:land_surface",
+   "ground-heat-flux"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "Lawrence, D. M., Fisher, R. A., Koven, C. D., Oleson, K. W., Swenson, S. C., Bonan, G., et al. (2019). The Community Land Model Version 5: Description of New Features, Benchmarking, and Impact of Forcing Uncertainty. Journal of Advances in Modeling Earth Systems, 11(12), 4245-4287.",
+    "doi": "10.1029/2018MS001583"
+   },
+   {
+    "citation": "CTSM (Community Terrestrial Systems Model), ESCOMP/CTSM, ctsm5.4.063 (cesm3.0-alphabranch): the CLM land-surface source - SoilTemperatureMod.F90 (ComputeGroundHeatFluxAndDeriv) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CTSM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ],
+  "license": "MIT"
+ },
+ "index_sets": {
+  "patch": {
+   "kind": "interval",
+   "size": "N_PATCH"
+  },
+  "slyr": {
+   "kind": "interval",
+   "size": "N_SLYR"
+  }
+ },
+ "metaparameters": {
+  "N_PATCH": {
+   "type": "integer",
+   "default": 16,
+   "description": "number of traced patches (the dump window traces the first 16 patches of the f19 land grid, one per column), [-]"
+  },
+  "N_SNOW_MAX": {
+   "type": "integer",
+   "default": 9,
+   "description": "number of snow layers of the traced run, |snl| = 9 (nlevsno = 12 is the model maximum; the dumped sabg_lyr columns cover j = -8..1), [-]"
+  },
+  "N_SLYR": {
+   "type": "integer",
+   "default": 10,
+   "description": "number of slyr positions = N_SNOW_MAX + 1: the traced snow layers j = -8..0 plus the top soil layer j = 1, [-)"
+  }
+ },
+ "models": {
+  "GroundHeatFlux": {
+   "expression_template_imports": [
+    {
+     "ref": "./clm_templates.esm"
+    },
+    {
+     "ref": "../../coupler/cmeps/cmeps_templates.esm",
+     "only": [
+      "stable_blend"
+     ]
+    }
+   ],
+   "expression_templates": {
+    "ground_net_flux": {
+     "description": "net ground heat flux of one surface type: absorbed solar + canopy/atmosphere longwave terms - the emitted longwave - the sensible and latent fluxes, the law of SoilTemperatureMod.F90:1716-1732 (and, with sabg_lyr(p, lyr_top) as the absorbed term, :1807-1820)",
+     "params": [
+      "sabg_x",
+      "lwrad_emit_x",
+      "dlrad",
+      "frac_veg_nosno",
+      "emg",
+      "forc_lwrad",
+      "eflx_sh_x",
+      "qflx_ev_x",
+      "htvp"
+     ],
+     "body": {
+      "op": "-",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         "sabg_x",
+         "dlrad",
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "const",
+              "args": [],
+              "value": 1.0,
+              "units": "1"
+             },
+             "frac_veg_nosno"
+            ]
+           },
+           "emg",
+           "forc_lwrad"
+          ]
+         }
+        ]
+       },
+       {
+        "op": "+",
+        "args": [
+         "lwrad_emit_x",
+         {
+          "op": "+",
+          "args": [
+           "eflx_sh_x",
+           {
+            "op": "*",
+            "args": [
+             "qflx_ev_x",
+             "htvp"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "col_sum": {
+     "description": "wtcol-weighted sum of a patch field over the patches of the pinned column, the column reduction of SoilTemperatureMod.F90:1777-1781 (with one traced patch per column it reduces to the patch value)",
+     "params": [
+      "f",
+      "wtcol",
+      "col_of_patch",
+      "col_of_sum"
+     ],
+     "body": {
+      "op": "faq",
+      "output_idx": [],
+      "reduce": "+",
+      "ranges": {
+       "p": {
+        "from": "patch"
+       }
+      },
+      "filter": {
+       "op": "==",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "col_of_patch",
+          "p"
+         ]
+        },
+        "col_of_sum"
+       ]
+      },
+      "expr": {
+       "op": "*",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "wtcol",
+          "p"
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "f",
+          "p"
+         ]
+        }
+       ]
+      },
+      "args": []
+     }
+    }
+   },
+   "variables": {
+    "wtcol": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "1",
+     "default": 1.0,
+     "description": "patch weight in the column (dump column wtcol; 1 for every traced patch), [-]"
+    },
+    "snl": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "1",
+     "default": -9.0,
+     "description": "number of snow layers (dump column snl; -9 for every traced patch), [-]"
+    },
+    "urbpoi": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "urban landunit flag (dump column urbpoi; 0 for every traced patch), [-]"
+    },
+    "frac_veg_nosno": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "vegetation-not-snow-covered fraction, 0 or 1 (dump column frac_veg_nosno; 0 for every traced patch), [-]"
+    },
+    "frac_sno_fluxes": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "1",
+     "default": 1.0,
+     "description": "snow-covered fraction for heat fluxes (dump column frac_sno_fluxes; 1 for every traced patch), [-]"
+    },
+    "sabg": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "solar radiation absorbed by the ground (patch total of SurfaceRadiation; dump column sabg), [W/m2]"
+    },
+    "sabg_soil": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "solar radiation absorbed by the soil sub-area (dump column sabg_soil), [W/m2]"
+    },
+    "sabg_snow": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "solar radiation absorbed by the snow sub-area (dump column sabg_snow), [W/m2]"
+    },
+    "sabg_lyr": {
+     "type": "parameter",
+     "shape": [
+      "patch",
+      "slyr"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "solar radiation absorbed in the layer, slyr position n holds CLM layer j = n - N_SNOW_MAX (n = 1 = j = -8 top snow ... n = N_SLYR = j = 1 top soil; the dumped sabg_lyr_m8..sabg_lyr_1 columns), [W/m2]"
+    },
+    "dlrad": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "downward longwave radiation below the canopy (dump column dlrad; 0 for every traced patch), [W/m2]"
+    },
+    "emg": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "1",
+     "default": 0.97,
+     "description": "ground emissivity, a column value replicated patch-wise (dump column emg; 0.97 for every traced patch), [-]"
+    },
+    "forc_lwrad": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "downward longwave radiation from the atmosphere, the downscaled column value of the groundheatflux stage (dump column forc_lwrad; the columns 1-5 carry the datm dump), [W/m2]"
+    },
+    "t_grnd": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "K",
+     "default": 280.0,
+     "description": "ground surface temperature, a column value replicated patch-wise (dump column t_grnd; the pre-flux value of BiogeophysPreFluxCalcs), [K]"
+    },
+    "t_soisno_snow_top": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "K",
+     "default": 280.0,
+     "description": "top snow layer temperature t_soisno(snl+1) = t_soisno(-8) (dump column t_soisno_snow_top), [K]"
+    },
+    "t_soisno_soil_top": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "K",
+     "default": 280.0,
+     "description": "top soil layer temperature t_soisno(1) (dump column t_soisno_soil_top), [K]"
+    },
+    "t_h2osfc": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "K",
+     "default": 280.0,
+     "description": "surface water temperature (dump column t_h2osfc; equals t_soisno_soil_top on the traced rows, no surface water), [K]"
+    },
+    "eflx_sh_grnd": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "sensible heat flux from the ground (the BareGroundFluxes output of the same step, dump column eflx_sh_grnd), [W/m2]"
+    },
+    "eflx_sh_snow": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "sensible heat flux from snow (dump column eflx_sh_snow), [W/m2]"
+    },
+    "eflx_sh_soil": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "sensible heat flux from soil (dump column eflx_sh_soil), [W/m2]"
+    },
+    "eflx_sh_h2osfc": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "sensible heat flux from surface water (dump column eflx_sh_h2osfc), [W/m2]"
+    },
+    "qflx_evap_soi": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "soil evaporation flux (the BareGroundFluxes output of the same step, dump column qflx_evap_soi; mass flux in kg/m2/s = mm/s of water, the esm unit-system form of the latent-heat products qflx*htvp), [kg/m2/s]"
+    },
+    "qflx_ev_snow": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "evaporation flux from snow (dump column qflx_ev_snow), [kg/m2/s]"
+    },
+    "qflx_ev_soil": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "evaporation flux from soil (dump column qflx_ev_soil), [kg/m2/s]"
+    },
+    "qflx_ev_h2osfc": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "evaporation flux from surface water (dump column qflx_ev_h2osfc; equals qflx_ev_soil on the traced rows), [kg/m2/s]"
+    },
+    "htvp": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "J/kg",
+     "default": 2834700.0,
+     "description": "latent heat of vaporization (or sublimation), a column value replicated patch-wise (dump column htvp; 2834700 J/kg for every traced patch), [J/kg]"
+    },
+    "cgrnds": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2/K",
+     "default": 0.0,
+     "description": "sensible-heat part of the flux temperature derivative cgrnd (the BareGroundFluxes output of the same step, dump column cgrnds of clm_bareground.csv), [W/m2/K]"
+    },
+    "cgrndl": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "kg/m^2/s/K",
+     "default": 0.0,
+     "description": "latent-heat part of the flux temperature derivative (the BareGroundFluxes output of the same step, dump column cgrndl of clm_bareground.csv; htvp*cgrndl is the latent part of cgrnd in W/m2/K), [kg/m2/s/K]"
+    },
+    "col_of_patch": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "1",
+     "default": 1.0,
+     "description": "column of each patch, the col_sum reduction filter (the traced run: patch p in column p, col_of_patch = [1..N_PATCH]), [-]"
+    },
+    "col_of_sum": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0,
+     "description": "column whose wtcol-weighted sums the col_sum reductions produce, [-]"
+    },
+    "sb": {
+     "type": "parameter",
+     "units": "W/m^2/K^4",
+     "default": 5.67e-08,
+     "description": "Stefan-Boltzmann constant (clm_varcon sb), [W/m2/K4]"
+    },
+    "eflx_lwrad_net": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "net longwave radiation, the urban branch's longwave term (SoilTemperatureMod.F90:1761-1765; unpinned, no traced urban row), [W/m2]"
+    },
+    "qflx_tran_veg": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "vegetation transpiration, an urban-branch term (:1763; unpinned), [kg/m2/s]"
+    },
+    "hvap": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "J/kg",
+     "default": 2501000.0,
+     "description": "latent heat of vaporization of water (clm_varcon hvap; urban-branch transpiration term :1763; unpinned), [J/kg]"
+    },
+    "eflx_wasteheat_patch": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "urban waste-heat flux on the patch (:1761-1765; unpinned), [W/m2]"
+    },
+    "eflx_heat_from_ac_patch": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "urban heat-from-AC flux on the patch (:1764; unpinned), [W/m2]"
+    },
+    "eflx_traffic_patch": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "urban traffic heat flux on the patch (:1764; unpinned), [W/m2]"
+    },
+    "eflx_ventilation_patch": {
+     "type": "parameter",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "urban ventilation heat flux on the patch (:1765; unpinned), [W/m2]"
+    },
+    "lwrad_emit": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "emitted longwave radiation lwrad_emit = emg*sb*t_grnd^4 (SoilTemperatureMod.F90:1697), [W/m2]"
+    },
+    "dlwrad_emit": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2/K",
+     "description": "temperature derivative of the emitted longwave dlwrad_emit = 4*emg*sb*t_grnd^3 (:1698), [W/m2/K]"
+    },
+    "lwrad_emit_snow": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "longwave emission of the top snow layer emg*sb*t_soisno(snl+1)^4 (:1701), [W/m2]"
+    },
+    "lwrad_emit_soil": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "longwave emission of the top soil layer emg*sb*t_soisno(1)^4 (:1702), [W/m2]"
+    },
+    "lwrad_emit_h2osfc": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "longwave emission of the surface water emg*sb*t_h2osfc^4 (:1703), [W/m2]"
+    },
+    "sabg_lyr_top": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "absorbed solar of the top layer sabg_lyr(p, snl+1): the faq singleton with the filter n == snl[p] + N_SNOW_MAX + 1, so the snow branch (snl = -9) picks position 1 = j = -8 and the snow-free branch (snl = 0) picks position N_SLYR = j = 1 (the soil top); the snow-free branch is unpinned (documented gap), [W/m2]"
+    },
+    "eflx_gnet_urban": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "net ground heat flux on urban patches, the branch of SoilTemperatureMod.F90:1761-1765 (net longwave, transpiration and anthropogenic terms; unpinned, no traced urban row), [W/m2]"
+    },
+    "eflx_gnet_nonurban": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "net ground heat flux on non-urban patches, the ground_net_flux law of :1716-1718 with the patch totals, [W/m2]"
+    },
+    "eflx_gnet": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "net ground heat flux into the surface, the urbp branch (stable_blend) (dump column eflx_gnet), [W/m2]"
+    },
+    "eflx_gnet_snow_nonurban": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "snow-sub-area net flux on non-urban patches (:1722-1724), [W/m2]"
+    },
+    "eflx_gnet_snow": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "snow-sub-area net flux, the urbp branch (stable_blend) (dump column eflx_gnet_snow), [W/m2]"
+    },
+    "eflx_gnet_soil_nonurban": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "soil-sub-area net flux on non-urban patches (:1726-1728), [W/m2]"
+    },
+    "eflx_gnet_soil": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "soil-sub-area net flux, the urbp branch (stable_blend) (dump column eflx_gnet_soil), [W/m2]"
+    },
+    "eflx_gnet_h2osfc_nonurban": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "h2osfc-sub-area net flux on non-urban patches (with sabg_soil as the absorbed term, :1730-1732), [W/m2]"
+    },
+    "eflx_gnet_h2osfc": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "h2osfc-sub-area net flux, the urbp branch (stable_blend) (dump column eflx_gnet_h2osfc), [W/m2]"
+    },
+    "eflx_gnet_top_nonurban": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "top-layer net flux on non-urban patches, the ground_net_flux law with sabg_lyr(p, lyr_top) and the t_grnd emission (:1807-1808), [W/m2]"
+    },
+    "eflx_gnet_top": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "top-layer net flux, the urbp branch (stable_blend) (dump column eflx_gnet_top), [W/m2]"
+    },
+    "eflx_gnet_snow_top_nonurban": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "top-layer snow net flux on non-urban patches, with the snow emission (:1814-1815); its wtcol-weighted sum is the hs_top_snow boundary of the solve, [W/m2]"
+    },
+    "eflx_gnet_snow_top": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "top-layer snow net flux, the urbp branch (stable_blend), [W/m2]"
+    },
+    "sabg_chk": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2",
+     "description": "sum of the soil/snow absorbed solar with the current frac_sno_fluxes, the balance check of :1720 (dump column sabg_chk), [W/m2]"
+    },
+    "dgnetdT": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2/K",
+     "description": "temperature derivative of the ground net flux dgnetdT = -cgrnd - dlwrad_emit (:1776; dump column dgnetdT), [W/m2/K]"
+    },
+    "cgrnd": {
+     "type": "unknown",
+     "shape": [
+      "patch"
+     ],
+     "units": "W/m^2/K",
+     "description": "derivative of the soil energy flux wrt soil temperature, cgrnd = cgrnds + htvp*cgrndl (the energyflux cgrnd of the solve; the dumped cgrnd is reproduced exactly), [W/m2/K]"
+    },
+    "hs": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "net energy flux into the surface layer of the column, the col_sum of eflx_gnet (:1777; dump column hs), [W/m2]"
+    },
+    "hs_top": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "net energy flux into the top layer of the column, the col_sum of eflx_gnet_top (:1812; dump column hs_top), [W/m2]"
+    },
+    "hs_top_snow": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "heat flux on the top snow layer, the col_sum of eflx_gnet_snow_top (:1820; dump column hs_top_snow) -- the surface boundary of the snow/soil temperature solve, [W/m2]"
+    },
+    "hs_soil": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "heat flux on the soil surface, the col_sum of eflx_gnet_soil (:1780; dump column hs_soil), [W/m2]"
+    },
+    "hs_h2osfc": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "heat flux on the surface water, the col_sum of eflx_gnet_h2osfc (:1781; dump column hs_h2osfc), [W/m2]"
+    },
+    "dhsdT": {
+     "type": "unknown",
+     "units": "W/m^2/K",
+     "description": "temperature derivative of hs, the col_sum of dgnetdT (:1778; dump column dhsdT), [W/m2/K]"
+    },
+    "sabg_lyr_col": {
+     "type": "unknown",
+     "shape": [
+      "slyr"
+     ],
+     "units": "W/m^2",
+     "description": "absorbed solar per layer of the column, the wtcol-weighted sum of sabg_lyr over the column's patches (:1822-1824; dump columns sabg_lyr_m8..sabg_lyr_1), [W/m2]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "lwrad_emit",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stefan_boltzmann_emission",
+      "bindings": {
+       "emg": "emg",
+       "sb": "sb",
+       "T4": {
+        "op": "^",
+        "args": [
+         "t_grnd",
+         4
+        ]
+       }
+      }
+     }
+    },
+    {
+     "lhs": "dlwrad_emit",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stefan_boltzmann_emission_dT",
+      "bindings": {
+       "emg": "emg",
+       "sb": "sb",
+       "T": "t_grnd"
+      }
+     }
+    },
+    {
+     "lhs": "lwrad_emit_snow",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stefan_boltzmann_emission",
+      "bindings": {
+       "emg": "emg",
+       "sb": "sb",
+       "T4": {
+        "op": "^",
+        "args": [
+         "t_soisno_snow_top",
+         4
+        ]
+       }
+      }
+     }
+    },
+    {
+     "lhs": "lwrad_emit_soil",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stefan_boltzmann_emission",
+      "bindings": {
+       "emg": "emg",
+       "sb": "sb",
+       "T4": {
+        "op": "^",
+        "args": [
+         "t_soisno_soil_top",
+         4
+        ]
+       }
+      }
+     }
+    },
+    {
+     "lhs": "lwrad_emit_h2osfc",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stefan_boltzmann_emission",
+      "bindings": {
+       "emg": "emg",
+       "sb": "sb",
+       "T4": {
+        "op": "^",
+        "args": [
+         "t_h2osfc",
+         4
+        ]
+       }
+      }
+     }
+    },
+    {
+     "lhs": "sabg_lyr_top",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "p"
+      ],
+      "reduce": "+",
+      "ranges": {
+       "p": {
+        "from": "patch"
+       },
+       "n": {
+        "from": "slyr"
+       }
+      },
+      "filter": {
+       "op": "==",
+       "args": [
+        "n",
+        {
+         "op": "+",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "snl",
+            "p"
+           ]
+          },
+          "N_SNOW_MAX",
+          1
+         ]
+        }
+       ]
+      },
+      "expr": {
+       "op": "index",
+       "args": [
+        "sabg_lyr",
+        "p",
+        "n"
+       ]
+      },
+      "args": [
+       "sabg_lyr",
+       "snl"
+      ]
+     }
+    },
+    {
+     "lhs": "eflx_gnet_urban",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "+",
+          "args": [
+           "sabg",
+           "dlrad"
+          ]
+         },
+         "eflx_lwrad_net"
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         "eflx_wasteheat_patch",
+         {
+          "op": "+",
+          "args": [
+           "eflx_sh_grnd",
+           {
+            "op": "*",
+            "args": [
+             "qflx_evap_soi",
+             "htvp"
+            ]
+           },
+           {
+            "op": "*",
+            "args": [
+             "qflx_tran_veg",
+             "hvap"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "eflx_heat_from_ac_patch",
+       "eflx_traffic_patch",
+       "eflx_ventilation_patch"
+      ]
+     }
+    },
+    {
+     "lhs": "eflx_gnet_nonurban",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ground_net_flux",
+      "bindings": {
+       "sabg_x": "sabg",
+       "lwrad_emit_x": "lwrad_emit",
+       "dlrad": "dlrad",
+       "frac_veg_nosno": "frac_veg_nosno",
+       "emg": "emg",
+       "forc_lwrad": "forc_lwrad",
+       "eflx_sh_x": "eflx_sh_grnd",
+       "qflx_ev_x": "qflx_evap_soi",
+       "htvp": "htvp"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stable_blend",
+      "bindings": {
+       "stable": "urbpoi",
+       "stable_value": "eflx_gnet_urban",
+       "unstable_value": "eflx_gnet_nonurban"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_snow_nonurban",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ground_net_flux",
+      "bindings": {
+       "sabg_x": "sabg_snow",
+       "lwrad_emit_x": "lwrad_emit_snow",
+       "dlrad": "dlrad",
+       "frac_veg_nosno": "frac_veg_nosno",
+       "emg": "emg",
+       "forc_lwrad": "forc_lwrad",
+       "eflx_sh_x": "eflx_sh_snow",
+       "qflx_ev_x": "qflx_ev_snow",
+       "htvp": "htvp"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_snow",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stable_blend",
+      "bindings": {
+       "stable": "urbpoi",
+       "stable_value": "eflx_gnet",
+       "unstable_value": "eflx_gnet_snow_nonurban"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_soil_nonurban",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ground_net_flux",
+      "bindings": {
+       "sabg_x": "sabg_soil",
+       "lwrad_emit_x": "lwrad_emit_soil",
+       "dlrad": "dlrad",
+       "frac_veg_nosno": "frac_veg_nosno",
+       "emg": "emg",
+       "forc_lwrad": "forc_lwrad",
+       "eflx_sh_x": "eflx_sh_soil",
+       "qflx_ev_x": "qflx_ev_soil",
+       "htvp": "htvp"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_soil",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stable_blend",
+      "bindings": {
+       "stable": "urbpoi",
+       "stable_value": "eflx_gnet",
+       "unstable_value": "eflx_gnet_soil_nonurban"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_h2osfc_nonurban",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ground_net_flux",
+      "bindings": {
+       "sabg_x": "sabg_soil",
+       "lwrad_emit_x": "lwrad_emit_h2osfc",
+       "dlrad": "dlrad",
+       "frac_veg_nosno": "frac_veg_nosno",
+       "emg": "emg",
+       "forc_lwrad": "forc_lwrad",
+       "eflx_sh_x": "eflx_sh_h2osfc",
+       "qflx_ev_x": "qflx_ev_h2osfc",
+       "htvp": "htvp"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_h2osfc",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stable_blend",
+      "bindings": {
+       "stable": "urbpoi",
+       "stable_value": "eflx_gnet",
+       "unstable_value": "eflx_gnet_h2osfc_nonurban"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_top_nonurban",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ground_net_flux",
+      "bindings": {
+       "sabg_x": "sabg_lyr_top",
+       "lwrad_emit_x": "lwrad_emit",
+       "dlrad": "dlrad",
+       "frac_veg_nosno": "frac_veg_nosno",
+       "emg": "emg",
+       "forc_lwrad": "forc_lwrad",
+       "eflx_sh_x": "eflx_sh_grnd",
+       "qflx_ev_x": "qflx_evap_soi",
+       "htvp": "htvp"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_top",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stable_blend",
+      "bindings": {
+       "stable": "urbpoi",
+       "stable_value": "eflx_gnet",
+       "unstable_value": "eflx_gnet_top_nonurban"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_snow_top_nonurban",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ground_net_flux",
+      "bindings": {
+       "sabg_x": "sabg_lyr_top",
+       "lwrad_emit_x": "lwrad_emit_snow",
+       "dlrad": "dlrad",
+       "frac_veg_nosno": "frac_veg_nosno",
+       "emg": "emg",
+       "forc_lwrad": "forc_lwrad",
+       "eflx_sh_x": "eflx_sh_snow",
+       "qflx_ev_x": "qflx_ev_snow",
+       "htvp": "htvp"
+      }
+     }
+    },
+    {
+     "lhs": "eflx_gnet_snow_top",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stable_blend",
+      "bindings": {
+       "stable": "urbpoi",
+       "stable_value": "eflx_gnet",
+       "unstable_value": "eflx_gnet_snow_top_nonurban"
+      }
+     }
+    },
+    {
+     "lhs": "sabg_chk",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "frac_sno_fluxes",
+         "sabg_snow"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           "frac_sno_fluxes"
+          ]
+         },
+         "sabg_soil"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "dgnetdT",
+     "rhs": {
+      "op": "-",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "W/m^2/K"
+         },
+         "cgrnd"
+        ]
+       },
+       "dlwrad_emit"
+      ]
+     }
+    },
+    {
+     "lhs": "cgrnd",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "cgrnds",
+       {
+        "op": "*",
+        "args": [
+         "htvp",
+         "cgrndl"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "hs",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "col_sum",
+      "bindings": {
+       "f": "eflx_gnet",
+       "wtcol": "wtcol",
+       "col_of_patch": "col_of_patch",
+       "col_of_sum": "col_of_sum"
+      }
+     }
+    },
+    {
+     "lhs": "dhsdT",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "col_sum",
+      "bindings": {
+       "f": "dgnetdT",
+       "wtcol": "wtcol",
+       "col_of_patch": "col_of_patch",
+       "col_of_sum": "col_of_sum"
+      }
+     }
+    },
+    {
+     "lhs": "hs_soil",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "col_sum",
+      "bindings": {
+       "f": "eflx_gnet_soil",
+       "wtcol": "wtcol",
+       "col_of_patch": "col_of_patch",
+       "col_of_sum": "col_of_sum"
+      }
+     }
+    },
+    {
+     "lhs": "hs_h2osfc",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "col_sum",
+      "bindings": {
+       "f": "eflx_gnet_h2osfc",
+       "wtcol": "wtcol",
+       "col_of_patch": "col_of_patch",
+       "col_of_sum": "col_of_sum"
+      }
+     }
+    },
+    {
+     "lhs": "hs_top",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "col_sum",
+      "bindings": {
+       "f": "eflx_gnet_top",
+       "wtcol": "wtcol",
+       "col_of_patch": "col_of_patch",
+       "col_of_sum": "col_of_sum"
+      }
+     }
+    },
+    {
+     "lhs": "hs_top_snow",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "col_sum",
+      "bindings": {
+       "f": "eflx_gnet_snow_top",
+       "wtcol": "wtcol",
+       "col_of_patch": "col_of_patch",
+       "col_of_sum": "col_of_sum"
+      }
+     }
+    },
+    {
+     "lhs": "sabg_lyr_col",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "n"
+      ],
+      "reduce": "+",
+      "ranges": {
+       "p": {
+        "from": "patch"
+       },
+       "n": {
+        "from": "slyr"
+       }
+      },
+      "filter": {
+       "op": "==",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "col_of_patch",
+          "p"
+         ]
+        },
+        "col_of_sum"
+       ]
+      },
+      "expr": {
+       "op": "*",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "sabg_lyr",
+          "p",
+          "n"
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "wtcol",
+          "p"
+         ]
+        }
+       ]
+      },
+      "args": [
+       "sabg_lyr",
+       "wtcol",
+       "col_of_patch",
+       "col_of_sum"
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "ghf_step1_p1",
+     "description": "Step-1 pin of column 1 (the boundary of the SoilTemperature exit test): the full GroundHeatFlux chain of ComputeGroundHeatFluxAndDeriv (SoilTemperatureMod.F90:1545-1854) from the W7 dump rows (16 patches, one per column, wtcol = 1, snl = -9, urbpoi = 0). The 15 per-patch outputs pin the longwave-emission family lwrad_emit = emg*sb*t_grnd^4 and its derivatives, the net flux eflx_gnet and its snow/soil/h2osfc partition, the balance check sabg_chk, the derivative dgnetdT = -cgrnd - dlwrad_emit with cgrnd = cgrnds + htvp*cgrndl, the SNICAR top-layer flux eflx_gnet_top / eflx_gnet_snow_top (with sabg_lyr(p, lyr_top)) and the layer pick sabg_lyr_top; the 6 scalar column sums hs/hs_top/hs_top_snow/hs_soil/hs_h2osfc/dhsdT (the faq col_sum reduction with the col_of_patch == col_of_sum filter; with one traced patch per column they reduce to the patch values); 5 of the 10 sabg_lyr_col layers (slyr position n = 1..10 holds CLM layer j = n - 9). All 26 expected values are the dump columns or exact recomputations of them; the urban branch (urbp mask over eflx_gnet_urban) and the snow-free branch (snl = 0 -> the sabg_lyr_top filter picks position 10) are expressed but unpinned (documented gap).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "wtcol": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "snl": [
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0
+      ],
+      "urbpoi": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frac_veg_nosno": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frac_sno_fluxes": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "sabg": [
+       64.1600439131343,
+       64.16004106891776,
+       64.16005104368088,
+       64.16004806749885,
+       64.16003442219134,
+       59.800450025811806,
+       59.32718544363466,
+       59.44495947724071,
+       59.447101223693345,
+       60.053643897806786,
+       67.19431741097324,
+       67.183002214909,
+       65.8576957912553,
+       66.62057990180135,
+       67.28641918390393,
+       92.25833106842414
+      ],
+      "sabg_soil": [
+       318.26510217091743,
+       318.26510217091743,
+       318.26510217091743,
+       318.26510217091743,
+       318.26510217091743,
+       307.1310420119097,
+       305.98614653674326,
+       307.1600257733132,
+       307.0340048136542,
+       309.87424624717545,
+       340.7628330044615,
+       340.3953488389251,
+       343.12653859287747,
+       346.18158495816135,
+       349.28597329359263,
+       435.1542709009026
+      ],
+      "sabg_snow": [
+       64.1600439131343,
+       64.16004106891776,
+       64.16005104368088,
+       64.16004806749885,
+       64.16003442219134,
+       59.800450025811806,
+       59.32718544363466,
+       59.44495947724071,
+       59.447101223693345,
+       60.053643897806786,
+       67.19431741097324,
+       67.183002214909,
+       65.8576957912553,
+       66.62057990180135,
+       67.28641918390393,
+       92.25833106842414
+      ],
+      "sabg_lyr": [
+       [
+        57.7903194708345,
+        4.3659184452868836,
+        1.4515907270787336,
+        0.46010982320569455,
+        0.09210544672848364,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.79031728351135,
+        4.365917680757519,
+        1.4515906834489383,
+        0.46010983797194954,
+        0.09210558322799592,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.79032598101349,
+        4.365919354350769,
+        1.4515907699379633,
+        0.4601096819143788,
+        0.09210525646429082,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.79032349587291,
+        4.365919166455779,
+        1.4515903185594443,
+        0.4601095699182076,
+        0.09210551669249642,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.79031208503405,
+        4.365915332421993,
+        1.4515911321388206,
+        0.46011026554908796,
+        0.09210560704737636,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        54.522439518076574,
+        3.5338731606308125,
+        1.2465773334582069,
+        0.4141971541388716,
+        0.08336285950734057,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        54.20464087908195,
+        3.4244539246129193,
+        1.2111025063361898,
+        0.40485940580636215,
+        0.08212872779724985,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        54.39097853313591,
+        3.375398829771912,
+        1.1933811426455276,
+        0.40305668626574587,
+        0.08214428542162693,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        54.41014395264922,
+        3.358964565784113,
+        1.1926297158839874,
+        0.403053821887301,
+        0.08230916748872945,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        54.99298446251648,
+        3.3525602686796807,
+        1.215032977468336,
+        0.4093747858433015,
+        0.08369140329901419,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        60.27892292912084,
+        4.728983266931559,
+        1.5597678028212154,
+        0.5133749754883002,
+        0.11326843661132474,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        60.31793838708171,
+        4.717801289118843,
+        1.5244104675975434,
+        0.5082412368915932,
+        0.11461083421931856,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        59.60399921052741,
+        4.259934695085532,
+        1.3918361646617103,
+        0.48670427814145667,
+        0.11522144283917865,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        60.26788153305546,
+        4.287970903555034,
+        1.4348239628680988,
+        0.5090447245979018,
+        0.12085877772483976,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        61.021610321727984,
+        4.222245068141786,
+        1.4265088272090105,
+        0.4993758142508237,
+        0.1166791525743418,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        81.96761380802323,
+        6.742924357153607,
+        2.374896191257388,
+        0.9064435082240212,
+        0.2664532037658827,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "dlrad": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "emg": [
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97
+      ],
+      "forc_lwrad": [
+       147.6519253730771,
+       147.6519253730771,
+       147.6519253730771,
+       147.6519253730771,
+       147.6519253730771,
+       124.04930201097201,
+       124.31397701095841,
+       123.78962379731101,
+       123.78962379731101,
+       122.19152719419317,
+       111.63511692926895,
+       112.32644936761649,
+       111.21256799136155,
+       112.9327284665886,
+       112.02987521207814,
+       91.41371439998464
+      ],
+      "t_grnd": [
+       247.89440355155978,
+       247.89440305103503,
+       247.89440484069485,
+       247.89440427599783,
+       247.89440187757413,
+       242.6262623646669,
+       242.4731463078981,
+       242.23482107938068,
+       242.23851543333566,
+       242.02428180973564,
+       237.60309970417723,
+       237.71418178044232,
+       237.4232484666709,
+       238.02408901380701,
+       237.89682176786053,
+       234.1014168485696
+      ],
+      "t_soisno_snow_top": [
+       247.89440355155978,
+       247.89440305103503,
+       247.89440484069485,
+       247.89440427599783,
+       247.89440187757413,
+       242.6262623646669,
+       242.4731463078981,
+       242.23482107938068,
+       242.23851543333566,
+       242.02428180973564,
+       237.60309970417723,
+       237.71418178044232,
+       237.4232484666709,
+       238.02408901380701,
+       237.89682176786053,
+       234.1014168485696
+      ],
+      "t_soisno_soil_top": [
+       225.7397141306359,
+       225.73971478949605,
+       225.73971487227024,
+       225.73971445389984,
+       225.73971481847477,
+       222.42631542705828,
+       222.2539504068705,
+       222.30209074053292,
+       222.2651947810144,
+       222.11991724973436,
+       219.8739946097642,
+       219.74580887766595,
+       219.56864500362195,
+       219.68569356637897,
+       219.5921233129357,
+       222.67810579152555
+      ],
+      "t_h2osfc": [
+       225.7397141306359,
+       225.73971478949605,
+       225.73971487227024,
+       225.73971445389984,
+       225.73971481847477,
+       222.42631542705828,
+       222.2539504068705,
+       222.30209074053292,
+       222.2651947810144,
+       222.11991724973436,
+       219.8739946097642,
+       219.74580887766595,
+       219.56864500362195,
+       219.68569356637897,
+       219.5921233129357,
+       222.67810579152555
+      ],
+      "eflx_sh_grnd": [
+       -3.3512507787768677,
+       -3.3512517872710936,
+       -3.3512481813323842,
+       -3.3512493191256034,
+       -3.351254151646821,
+       -9.135422035002119,
+       -9.175743554995659,
+       -9.45282681758448,
+       -9.38600722361261,
+       -9.610495748525867,
+       -8.860214201275829,
+       -8.85986466472432,
+       -9.533639794339855,
+       -9.27311575074425,
+       -9.033631459400997,
+       -6.174837913352551
+      ],
+      "eflx_sh_snow": [
+       -3.3512507787768677,
+       -3.3512517872710936,
+       -3.3512481813323842,
+       -3.3512493191256034,
+       -3.351254151646821,
+       -9.135422035002119,
+       -9.175743554995659,
+       -9.45282681758448,
+       -9.38600722361261,
+       -9.610495748525867,
+       -8.860214201275829,
+       -8.85986466472432,
+       -9.533639794339855,
+       -9.27311575074425,
+       -9.033631459400997,
+       -6.174837913352551
+      ],
+      "eflx_sh_soil": [
+       -46.799381371725644,
+       -46.799380455301595,
+       -46.79937894968905,
+       -46.79938019401607,
+       -46.79938127924599,
+       -51.09824589832275,
+       -50.899094437294174,
+       -50.37823855605618,
+       -50.137577731655426,
+       -49.94868802327807,
+       -30.76075717641245,
+       -30.963116639539457,
+       -31.441159811347518,
+       -31.78630237040935,
+       -31.30166902812751,
+       -14.633179048172604
+      ],
+      "eflx_sh_h2osfc": [
+       -46.799381371725644,
+       -46.799380455301595,
+       -46.79937894968905,
+       -46.79938019401607,
+       -46.79938127924599,
+       -51.09824589832275,
+       -50.899094437294174,
+       -50.37823855605618,
+       -50.137577731655426,
+       -49.94868802327807,
+       -30.76075717641245,
+       -30.963116639539457,
+       -31.441159811347518,
+       -31.78630237040935,
+       -31.30166902812751,
+       -14.633179048172604
+      ],
+      "qflx_evap_soi": [
+       -1.6525552233152218e-07,
+       -1.652555787713245e-07,
+       -1.652553769670148e-07,
+       -1.6525544064296912e-07,
+       -1.6525571109225374e-07,
+       -3.5832879253006117e-07,
+       -3.5735647482826035e-07,
+       -3.6438563535370194e-07,
+       -3.618487388761493e-07,
+       -3.670440488189206e-07,
+       -2.652301647573896e-07,
+       -2.684659978870172e-07,
+       -2.90315832159635e-07,
+       -2.9499124683874975e-07,
+       -2.8161692263683527e-07,
+       -1.2068481480032023e-07
+      ],
+      "qflx_ev_snow": [
+       -1.6525552233152218e-07,
+       -1.652555787713245e-07,
+       -1.652553769670148e-07,
+       -1.6525544064296912e-07,
+       -1.6525571109225374e-07,
+       -3.5832879253006117e-07,
+       -3.5735647482826035e-07,
+       -3.6438563535370194e-07,
+       -3.618487388761493e-07,
+       -3.670440488189206e-07,
+       -2.652301647573896e-07,
+       -2.684659978870172e-07,
+       -2.90315832159635e-07,
+       -2.9499124683874975e-07,
+       -2.8161692263683527e-07,
+       -1.2068481480032023e-07
+      ],
+      "qflx_ev_soil": [
+       -1.1695644090013035e-06,
+       -1.1695644107988618e-06,
+       -1.1695643762751696e-06,
+       -1.1695643916879384e-06,
+       -1.1695644324764524e-06,
+       -9.754865114099823e-07,
+       -9.635143465043346e-07,
+       -9.517174991228388e-07,
+       -9.460516886040007e-07,
+       -9.350972772738559e-07,
+       -4.827618372879223e-07,
+       -4.884873675649646e-07,
+       -5.025493604470877e-07,
+       -5.228016938945265e-07,
+       -5.04139270942077e-07,
+       -1.9179373915368024e-07
+      ],
+      "qflx_ev_h2osfc": [
+       -1.1695644090013035e-06,
+       -1.1695644107988618e-06,
+       -1.1695643762751696e-06,
+       -1.1695643916879384e-06,
+       -1.1695644324764524e-06,
+       -9.754865114099823e-07,
+       -9.635143465043346e-07,
+       -9.517174991228388e-07,
+       -9.460516886040007e-07,
+       -9.350972772738559e-07,
+       -4.827618372879223e-07,
+       -4.884873675649646e-07,
+       -5.025493604470877e-07,
+       -5.228016938945265e-07,
+       -5.04139270942077e-07,
+       -1.9179373915368024e-07
+      ],
+      "htvp": [
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0
+      ],
+      "cgrnds": [
+       1.9611256907043075,
+       1.9611257064473075,
+       1.9611256501571444,
+       1.9611256679185607,
+       1.9611257433561529,
+       2.0773729749355683,
+       2.063551443219263,
+       2.0531764109962594,
+       2.0403002193481905,
+       2.0266003545681444,
+       1.235287560117072,
+       1.2301198385859342,
+       1.2269956071747226,
+       1.2276530236358585,
+       1.216520317095711,
+       0.7404456634842582
+      ],
+      "cgrndl": [
+       1.1011571922539559e-07,
+       1.1011571503437419e-07,
+       1.1011573001965241e-07,
+       1.1011572529130026e-07,
+       1.1011570520868673e-07,
+       7.159694929062275e-08,
+       7.036754899399365e-08,
+       6.855169492018973e-08,
+       6.814610101679218e-08,
+       6.641216529141425e-08,
+       2.7025202248400707e-08,
+       2.7202241768148046e-08,
+       2.6336358709412837e-08,
+       2.7938563919888682e-08,
+       2.7325890211386698e-08,
+       1.074914073805994e-08
+      ],
+      "col_of_patch": [
+       1.0,
+       2.0,
+       3.0,
+       4.0,
+       5.0,
+       6.0,
+       7.0,
+       8.0,
+       9.0,
+       10.0,
+       11.0,
+       12.0,
+       13.0,
+       14.0,
+       15.0,
+       16.0
+      ],
+      "col_of_sum": 1.0
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "lwrad_emit",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 207.69291523630582
+      },
+      {
+       "variable": "dlwrad_emit",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 3.3513126921900454
+      },
+      {
+       "variable": "lwrad_emit_snow",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 207.69291523630582
+      },
+      {
+       "variable": "lwrad_emit_soil",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 142.81922632131207
+      },
+      {
+       "variable": "lwrad_emit_h2osfc",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 142.81922632131207
+      },
+      {
+       "variable": "eflx_gnet",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 3.5091968966432914
+      },
+      {
+       "variable": "sabg_chk",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 64.1600439131343
+      },
+      {
+       "variable": "eflx_gnet_snow",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 3.5091968966432914
+      },
+      {
+       "variable": "eflx_gnet_soil",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 368.78298906341183
+      },
+      {
+       "variable": "eflx_gnet_h2osfc",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 368.78298906341183
+      },
+      {
+       "variable": "dgnetdT",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": -5.624583412182582
+      },
+      {
+       "variable": "eflx_gnet_top",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": -2.860527545656507
+      },
+      {
+       "variable": "eflx_gnet_snow_top",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": -2.860527545656507
+      },
+      {
+       "variable": "sabg_lyr_top",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 57.7903194708345
+      },
+      {
+       "variable": "cgrnd",
+       "time": 0.0,
+       "coords": {
+        "patch": 1
+       },
+       "expected": 2.2732707199925364
+      },
+      {
+       "variable": "hs",
+       "time": 0.0,
+       "expected": 3.5091968966432914
+      },
+      {
+       "variable": "dhsdT",
+       "time": 0.0,
+       "expected": -5.624583412182582
+      },
+      {
+       "variable": "hs_soil",
+       "time": 0.0,
+       "expected": 368.78298906341183
+      },
+      {
+       "variable": "hs_h2osfc",
+       "time": 0.0,
+       "expected": 368.78298906341183
+      },
+      {
+       "variable": "hs_top",
+       "time": 0.0,
+       "expected": -2.860527545656507
+      },
+      {
+       "variable": "hs_top_snow",
+       "time": 0.0,
+       "expected": -2.860527545656507
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 1
+       },
+       "expected": 57.7903194708345
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 3
+       },
+       "expected": 1.4515907270787336
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 5
+       },
+       "expected": 0.09210544672848364
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 8
+       },
+       "expected": 0.0
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 10
+       },
+       "expected": 0.0
+      }
+     ]
+    },
+    {
+     "id": "ghf_step6_p8",
+     "description": "Step-6 pin of column 8: the same pin set as ghf_step1_p1 at the step-6 dump rows (the boundary of the step-6 soil-temperature solve; column 8 carries no datm longwave dump, and the dumped forc_lwrad of the groundheatflux stage enters directly).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "wtcol": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "snl": [
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0
+      ],
+      "urbpoi": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frac_veg_nosno": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frac_sno_fluxes": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "sabg": [
+       64.13313754851734,
+       64.13313472023772,
+       64.13314466060777,
+       64.13314170447934,
+       64.13312813476007,
+       63.22187466706717,
+       62.78675409082764,
+       62.96753085621745,
+       63.01842312031698,
+       63.701529928522696,
+       74.97443961488081,
+       74.61563877946305,
+       72.98113179306026,
+       73.61852908212276,
+       74.34315469462979,
+       98.65032001799423
+      ],
+      "sabg_soil": [
+       318.1645236453553,
+       318.1645236453553,
+       318.1645236453553,
+       318.1645236453553,
+       318.1645236453553,
+       321.5663763322368,
+       320.6276250006034,
+       322.087615043829,
+       322.1540589750031,
+       325.30287332020873,
+       372.8844182676024,
+       371.7625268973081,
+       373.96995668463353,
+       376.46936896336615,
+       378.9617803980666,
+       459.8344780309611
+      ],
+      "sabg_snow": [
+       64.13313754851734,
+       64.13313472023772,
+       64.13314466060777,
+       64.13314170447934,
+       64.13312813476007,
+       63.22187466706717,
+       62.78675409082764,
+       62.96753085621745,
+       63.01842312031698,
+       63.701529928522696,
+       74.97443961488081,
+       74.61563877946305,
+       72.98113179306026,
+       73.61852908212276,
+       74.34315469462979,
+       98.65032001799423
+      ],
+      "sabg_lyr": [
+       [
+        57.825492652074026,
+        4.311666660018383,
+        1.4454012039249322,
+        0.45874384121022843,
+        0.09183319128974601,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.82549047559396,
+        4.311665899121129,
+        1.4454011616565825,
+        0.4587438563888973,
+        0.09183332747713586,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.82549915445599,
+        4.311667562659196,
+        1.445401243122438,
+        0.45874369904168383,
+        0.09183300132846772,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.825496685436406,
+        4.311667376290305,
+        1.4454007941242097,
+        0.45874358776357377,
+        0.09183326086485463,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.825485329647236,
+        4.311663559616777,
+        1.4454016107697918,
+        0.45874428336671896,
+        0.09183335135955306,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.662155135772934,
+        3.7216633705752025,
+        1.3136719833535386,
+        0.43655114688219243,
+        0.08783303048332079,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.389131242618156,
+        3.606833376535878,
+        1.277162620734452,
+        0.427029657557792,
+        0.08659719338136918,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.63984254409207,
+        3.55622217070991,
+        1.2593495436474313,
+        0.42543987158860586,
+        0.08667672617943653,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        57.70457156945806,
+        3.5416638180102615,
+        1.2595124323340336,
+        0.4257591785605082,
+        0.08691612195414794,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        58.35590545307244,
+        3.540004237175285,
+        1.2843599952538052,
+        0.43280868206389767,
+        0.08845156095729106,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        67.08280196609464,
+        5.4695481617000326,
+        1.7270441033937731,
+        0.5694734831788923,
+        0.12557190051346817,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        66.80967399818348,
+        5.45034095545913,
+        1.6704187922815081,
+        0.5591774030630392,
+        0.12602763047588733,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        65.86135613592698,
+        4.885986226217031,
+        1.5680516259626804,
+        0.5389080724184608,
+        0.12682973253512164,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        66.44280461576156,
+        4.880075634266234,
+        1.5972866725651385,
+        0.5643254997400258,
+        0.1340366597898009,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        67.25887229262578,
+        4.80677674311141,
+        1.5916982016191679,
+        0.5564778907286649,
+        0.12932956654475625,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        87.59928509239057,
+        7.2469400306045095,
+        2.5469627521425275,
+        0.9716127126387745,
+        0.28551943021783704,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "dlrad": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "emg": [
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97
+      ],
+      "forc_lwrad": [
+       147.68000211362525,
+       147.68000211362525,
+       147.68000211362525,
+       147.68000211362525,
+       147.68000211362525,
+       125.55132132405255,
+       126.83780184260957,
+       126.22939672111963,
+       126.22939672111963,
+       125.17475506816939,
+       111.76004083176556,
+       112.7240181194473,
+       112.49085879984365,
+       115.8924638143192,
+       115.25643032790246,
+       91.00777399057506
+      ],
+      "t_grnd": [
+       247.44674816467042,
+       247.44674762514958,
+       247.44674955960107,
+       247.4467489485736,
+       247.4467463629247,
+       242.17873818604306,
+       242.1533801850775,
+       241.96073639532057,
+       241.9637342811913,
+       241.81960659346026,
+       239.49509864089197,
+       239.66322502436515,
+       239.28091376713672,
+       240.00984415490493,
+       239.9130338003592,
+       238.24249833913655
+      ],
+      "t_soisno_snow_top": [
+       247.44674816467042,
+       247.44674762514958,
+       247.44674955960107,
+       247.4467489485736,
+       247.4467463629247,
+       242.17873818604306,
+       242.1533801850775,
+       241.96073639532057,
+       241.9637342811913,
+       241.81960659346026,
+       239.49509864089197,
+       239.66322502436515,
+       239.28091376713672,
+       240.00984415490493,
+       239.9130338003592,
+       238.24249833913655
+      ],
+      "t_soisno_soil_top": [
+       225.73970687012766,
+       225.739707528978,
+       225.73970761175417,
+       225.73970719338155,
+       225.7397075579569,
+       222.42630964794094,
+       222.25394466896523,
+       222.302085110957,
+       222.26518914347588,
+       222.11991192807633,
+       219.87399133667216,
+       219.74580575282047,
+       219.56864229513187,
+       219.68569068694705,
+       219.59212016142968,
+       222.678103915075
+      ],
+      "t_h2osfc": [
+       225.73970687012766,
+       225.739707528978,
+       225.73970761175417,
+       225.73970719338155,
+       225.7397075579569,
+       222.42630964794094,
+       222.25394466896523,
+       222.302085110957,
+       222.26518914347588,
+       222.11991192807633,
+       219.87399133667216,
+       219.74580575282047,
+       219.56864229513187,
+       219.68569068694705,
+       219.59212016142968,
+       222.678103915075
+      ],
+      "eflx_sh_grnd": [
+       -1.797424214388382,
+       -1.7974246279898425,
+       -1.7974231450221736,
+       -1.797423613441256,
+       -1.7974255956226262,
+       -5.737905075675208,
+       -5.721527499208638,
+       -5.8051900479407434,
+       -5.782650209741352,
+       -5.8329664273441795,
+       -6.457154687418512,
+       -6.43212807637807,
+       -7.139772199391109,
+       -6.887082171374416,
+       -6.729922892305096,
+       -5.5099897668570055
+      ],
+      "eflx_sh_snow": [
+       -1.797424214388382,
+       -1.7974246279898425,
+       -1.7974231450221736,
+       -1.797423613441256,
+       -1.7974255956226262,
+       -5.737905075675208,
+       -5.721527499208638,
+       -5.8051900479407434,
+       -5.782650209741352,
+       -5.8329664273441795,
+       -6.457154687418512,
+       -6.43212807637807,
+       -7.139772199391109,
+       -6.887082171374416,
+       -6.729922892305096,
+       -5.5099897668570055
+      ],
+      "eflx_sh_soil": [
+       -18.60218139124789,
+       -18.602180839019326,
+       -18.602180926144772,
+       -18.60218120227143,
+       -18.602180717922433,
+       -26.555184489254255,
+       -26.633975430752194,
+       -26.365092898386813,
+       -26.31537533752757,
+       -26.19365377458766,
+       -26.674020288893637,
+       -26.895744287738232,
+       -27.263236949877545,
+       -27.586283706570402,
+       -27.042578723099002,
+       -21.267663425371488
+      ],
+      "eflx_sh_h2osfc": [
+       -18.60218139124789,
+       -18.602180839019326,
+       -18.602180926144772,
+       -18.60218120227143,
+       -18.602180717922433,
+       -26.555184489254255,
+       -26.633975430752194,
+       -26.365092898386813,
+       -26.31537533752757,
+       -26.19365377458766,
+       -26.674020288893637,
+       -26.895744287738232,
+       -27.263236949877545,
+       -27.586283706570402,
+       -27.042578723099002,
+       -21.267663425371488
+      ],
+      "qflx_evap_soi": [
+       -9.254123775489084e-08,
+       -9.254126004967602e-08,
+       -9.254118011173504e-08,
+       -9.254120536141516e-08,
+       -9.25413122089797e-08,
+       -2.307089183768563e-07,
+       -2.304386003240406e-07,
+       -2.3152778646259804e-07,
+       -2.3065184232744325e-07,
+       -2.3124362086295981e-07,
+       -2.198618689438965e-07,
+       -2.2240217131035543e-07,
+       -2.485135164264705e-07,
+       -2.531173504510674e-07,
+       -2.445564331768134e-07,
+       -1.1922819313155388e-07
+      ],
+      "qflx_ev_snow": [
+       -9.254123775489084e-08,
+       -9.254126004967602e-08,
+       -9.254118011173504e-08,
+       -9.254120536141516e-08,
+       -9.25413122089797e-08,
+       -2.307089183768563e-07,
+       -2.304386003240406e-07,
+       -2.3152778646259804e-07,
+       -2.3065184232744325e-07,
+       -2.3124362086295981e-07,
+       -2.198618689438965e-07,
+       -2.2240217131035543e-07,
+       -2.485135164264705e-07,
+       -2.531173504510674e-07,
+       -2.445564331768134e-07,
+       -1.1922819313155388e-07
+      ],
+      "qflx_ev_soil": [
+       -4.699699962397266e-07,
+       -4.699699921774068e-07,
+       -4.6996999562103243e-07,
+       -4.699699963174067e-07,
+       -4.69969989552957e-07,
+       -5.279175569257087e-07,
+       -5.278628896495083e-07,
+       -5.21262894558166e-07,
+       -5.196742407980453e-07,
+       -5.140870135778162e-07,
+       -4.482456402762723e-07,
+       -4.550463711213237e-07,
+       -4.698263968876717e-07,
+       -4.930081199762906e-07,
+       -4.775509465775366e-07,
+       -2.922604659549866e-07
+      ],
+      "qflx_ev_h2osfc": [
+       -4.699699962397266e-07,
+       -4.699699921774068e-07,
+       -4.6996999562103243e-07,
+       -4.699699963174067e-07,
+       -4.69969989552957e-07,
+       -5.279175569257087e-07,
+       -5.278628896495083e-07,
+       -5.21262894558166e-07,
+       -5.196742407980453e-07,
+       -5.140870135778162e-07,
+       -4.482456402762723e-07,
+       -4.550463711213237e-07,
+       -4.698263968876717e-07,
+       -4.930081199762906e-07,
+       -4.775509465775366e-07,
+       -2.922604659549866e-07
+      ],
+      "htvp": [
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0
+      ],
+      "cgrnds": [
+       0.7741615703787458,
+       0.7741615686236875,
+       0.7741615749164498,
+       0.7741615729287796,
+       0.7741615645176777,
+       1.0539098710532147,
+       1.0509065905216788,
+       1.045845035503496,
+       1.0423472893169985,
+       1.0335534480654178,
+       1.0303631333348446,
+       1.0274230778781577,
+       1.020859761345391,
+       1.0184533180104844,
+       0.9995936300757764,
+       1.0124180375533374
+      ],
+      "cgrndl": [
+       4.171401370637627e-08,
+       4.171401153171719e-08,
+       4.1714019328955934e-08,
+       4.171401686607309e-08,
+       4.171400644403869e-08,
+       3.479024897048495e-08,
+       3.4747828453963655e-08,
+       3.400585657780369e-08,
+       3.390196735456686e-08,
+       3.3205291314180344e-08,
+       2.7222343627004755e-08,
+       2.7587710774107522e-08,
+       2.6380311609003565e-08,
+       2.823277751199009e-08,
+       2.743879984401541e-08,
+       2.2407825600089854e-08
+      ],
+      "col_of_patch": [
+       1.0,
+       2.0,
+       3.0,
+       4.0,
+       5.0,
+       6.0,
+       7.0,
+       8.0,
+       9.0,
+       10.0,
+       11.0,
+       12.0,
+       13.0,
+       14.0,
+       15.0,
+       16.0
+      ],
+      "col_of_sum": 8.0
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "lwrad_emit",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 188.50999570117636
+      },
+      {
+       "variable": "dlwrad_emit",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 3.1163733175813246
+      },
+      {
+       "variable": "lwrad_emit_snow",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 188.50999570117636
+      },
+      {
+       "variable": "lwrad_emit_soil",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 134.31636751295014
+      },
+      {
+       "variable": "lwrad_emit_h2osfc",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 134.31636751295014
+      },
+      {
+       "variable": "eflx_gnet",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 3.3615518387533916
+      },
+      {
+       "variable": "sabg_chk",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 62.96753085621745
+      },
+      {
+       "variable": "eflx_gnet_snow",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 3.3615518387533916
+      },
+      {
+       "variable": "eflx_gnet_soil",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 338.0564791759557
+      },
+      {
+       "variable": "eflx_gnet_h2osfc",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 338.0564791759557
+      },
+      {
+       "variable": "dgnetdT",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": -4.2586147547259205
+      },
+      {
+       "variable": "eflx_gnet_top",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": -1.9661364733719973
+      },
+      {
+       "variable": "eflx_gnet_snow_top",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": -1.9661364733719973
+      },
+      {
+       "variable": "sabg_lyr_top",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 57.63984254409207
+      },
+      {
+       "variable": "cgrnd",
+       "time": 0.0,
+       "coords": {
+        "patch": 8
+       },
+       "expected": 1.1422414371445961
+      },
+      {
+       "variable": "hs",
+       "time": 0.0,
+       "expected": 3.3615518387533916
+      },
+      {
+       "variable": "dhsdT",
+       "time": 0.0,
+       "expected": -4.2586147547259205
+      },
+      {
+       "variable": "hs_soil",
+       "time": 0.0,
+       "expected": 338.0564791759557
+      },
+      {
+       "variable": "hs_h2osfc",
+       "time": 0.0,
+       "expected": 338.0564791759557
+      },
+      {
+       "variable": "hs_top",
+       "time": 0.0,
+       "expected": -1.9661364733719973
+      },
+      {
+       "variable": "hs_top_snow",
+       "time": 0.0,
+       "expected": -1.9661364733719973
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 1
+       },
+       "expected": 57.63984254409207
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 3
+       },
+       "expected": 1.2593495436474313
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 5
+       },
+       "expected": 0.08667672617943653
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 8
+       },
+       "expected": 0.0
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 10
+       },
+       "expected": 0.0
+      }
+     ]
+    },
+    {
+     "id": "ghf_step12_p16",
+     "description": "Step-12 pin of column 16, the last traced step: the same pin set at the step-12 dump rows, exercising the aged-snowpack boundary (t_soisno_snow_top 247.9 K at step 1 -> 238.9 K at step 12).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "wtcol": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "snl": [
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0,
+       -9.0
+      ],
+      "urbpoi": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frac_veg_nosno": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frac_sno_fluxes": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "sabg": [
+       65.37756364869436,
+       65.37756078756074,
+       65.37757087000793,
+       65.37756788299387,
+       65.3775541558322,
+       69.71456362084916,
+       68.86493151049775,
+       68.73151116738579,
+       68.72798001652902,
+       69.13825654433592,
+       82.32652106572685,
+       82.09493077478754,
+       79.71413401037125,
+       79.61065707041686,
+       79.49857017377627,
+       94.38576894042636
+      ],
+      "sabg_soil": [
+       324.1745719964555,
+       324.1745719964555,
+       324.1745719964555,
+       324.1745719964555,
+       324.1745719964555,
+       350.0550482496129,
+       347.24427769254453,
+       347.2491181889473,
+       347.0483378951042,
+       348.92177121615134,
+       405.4855559699448,
+       404.4171661934138,
+       404.22352731377,
+       402.20934650216543,
+       401.8797663354294,
+       443.5715523425007
+      ],
+      "sabg_snow": [
+       65.37756364869436,
+       65.37756078756074,
+       65.37757087000793,
+       65.37756788299387,
+       65.3775541558322,
+       69.71456362084916,
+       68.86493151049775,
+       68.73151116738579,
+       68.72798001652902,
+       69.13825654433592,
+       82.32652106572685,
+       82.09493077478754,
+       79.71413401037125,
+       79.61065707041686,
+       79.49857017377627,
+       94.38576894042636
+      ],
+      "sabg_lyr": [
+       [
+        59.02110106963922,
+        4.329442190855138,
+        1.465730898960239,
+        0.4676776419607517,
+        0.09361184727902236,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        59.02109886611924,
+        4.329441420524979,
+        1.4657308573934298,
+        0.46767765741944584,
+        0.09361198610364488,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        59.02110768306535,
+        4.329443102211283,
+        1.465730934893845,
+        0.467677496339638,
+        0.09361165349778847,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        59.02110518799351,
+        4.3294429144264,
+        1.465730480304943,
+        0.46767738231781303,
+        0.09361191795119343,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        59.02109368865106,
+        4.32943904893486,
+        1.4657313145788342,
+        0.46767809313438935,
+        0.09361201053305936,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        63.616027067448876,
+        4.081851379793045,
+        1.4413360236863615,
+        0.47902311802340086,
+        0.09632603189747135,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        62.97776630907346,
+        3.9327193784248538,
+        1.3938514544698464,
+        0.4661188971374966,
+        0.0944754713921025,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        62.948910703820765,
+        3.8581571408665303,
+        1.368060402381933,
+        0.46225222541640343,
+        0.09413069490014658,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        62.954094171652514,
+        3.8430319609611723,
+        1.3725906360306248,
+        0.4636568634450669,
+        0.09460638443961208,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        63.363142733974925,
+        3.8233812803475393,
+        1.388274052197526,
+        0.4678826277491541,
+        0.09557585006677494,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        73.44418395686077,
+        6.253715031136727,
+        1.872093439505623,
+        0.6198982620144544,
+        0.13663037620927082,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        73.20052328969965,
+        6.2911772646973265,
+        1.8539347806992037,
+        0.6115307530586547,
+        0.13776468663269803,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        71.72337979039872,
+        5.529975380873191,
+        1.7282606461839491,
+        0.5928940171305029,
+        0.13962417578486724,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        71.57870472718105,
+        5.514049038273002,
+        1.7538641811275588,
+        0.6173202088632652,
+        0.1467189149719909,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        71.72229983815153,
+        5.323341777694421,
+        1.716751300792853,
+        0.5972792647764139,
+        0.13889799236104805,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        83.84829554066327,
+        6.905845478346734,
+        2.4311364234852415,
+        0.9277918034517565,
+        0.2726996944793515,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "dlrad": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "emg": [
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97,
+       0.97
+      ],
+      "forc_lwrad": [
+       145.79053868187884,
+       145.79053868187884,
+       145.79053868187884,
+       145.79053868187884,
+       145.79053868187884,
+       125.39694719112069,
+       126.46272073128014,
+       125.85428382244118,
+       125.8542838224412,
+       124.79964216949097,
+       112.4000842952916,
+       113.1117164490766,
+       114.07412712792052,
+       118.32784108032396,
+       117.28584108165701,
+       91.44550765564085
+      ],
+      "t_grnd": [
+       247.15818449118703,
+       247.15818391023444,
+       247.15818600129043,
+       247.1581853443197,
+       247.15818255479047,
+       242.98917566795274,
+       243.0652985485333,
+       242.88750924850802,
+       242.8877680070125,
+       242.74672666650946,
+       241.30445849261622,
+       241.42717085315184,
+       241.15069273277055,
+       242.15081359220366,
+       242.03434946949898,
+       238.94086302846574
+      ],
+      "t_soisno_snow_top": [
+       247.15818449118703,
+       247.15818391023444,
+       247.15818600129043,
+       247.1581853443197,
+       247.15818255479047,
+       242.98917566795274,
+       243.0652985485333,
+       242.88750924850802,
+       242.8877680070125,
+       242.74672666650946,
+       241.30445849261622,
+       241.42717085315184,
+       241.15069273277055,
+       242.15081359220366,
+       242.03434946949898,
+       238.94086302846574
+      ],
+      "t_soisno_soil_top": [
+       225.7396981571173,
+       225.7396988159558,
+       225.73969889873433,
+       225.73969848035904,
+       225.73969884493505,
+       222.4263027128415,
+       222.25393778324906,
+       222.30207835516177,
+       222.26518237812724,
+       222.11990554181483,
+       219.87398741108228,
+       219.74580200625914,
+       219.56863901692415,
+       219.68568708860437,
+       219.59211632645687,
+       222.67810166186928
+      ],
+      "t_h2osfc": [
+       225.7396981571173,
+       225.7396988159558,
+       225.73969889873433,
+       225.73969848035904,
+       225.73969884493505,
+       222.4263027128415,
+       222.25393778324906,
+       222.30207835516177,
+       222.26518237812724,
+       222.11990554181483,
+       219.87398741108228,
+       219.74580200625914,
+       219.56863901692415,
+       219.68568708860437,
+       219.59211632645687,
+       222.67810166186928
+      ],
+      "eflx_sh_grnd": [
+       -1.9452263636969935,
+       -1.9452268116565548,
+       -1.9452251992899894,
+       -1.945225705865455,
+       -1.9452278568091155,
+       -5.483566732727504,
+       -5.329839258131542,
+       -5.406706498594138,
+       -5.383224962115593,
+       -5.4289635033701344,
+       -5.498383579073874,
+       -5.527318198388623,
+       -6.175997457748655,
+       -5.751210719671546,
+       -5.665492170647568,
+       -3.302682811681909
+      ],
+      "eflx_sh_snow": [
+       -1.9452263636969935,
+       -1.9452268116565548,
+       -1.9452251992899894,
+       -1.945225705865455,
+       -1.9452278568091155,
+       -5.483566732727504,
+       -5.329839258131542,
+       -5.406706498594138,
+       -5.383224962115593,
+       -5.4289635033701344,
+       -5.498383579073874,
+       -5.527318198388623,
+       -6.175997457748655,
+       -5.751210719671546,
+       -5.665492170647568,
+       -3.302682811681909
+      ],
+      "eflx_sh_soil": [
+       -18.626553259533384,
+       -18.626552703294063,
+       -18.626552794017798,
+       -18.626553071101316,
+       -18.626552580125896,
+       -27.336151423782855,
+       -27.45795554621312,
+       -27.237650297953465,
+       -27.15969301688246,
+       -27.060041185404476,
+       -27.864865605091452,
+       -28.131695510069406,
+       -28.517253793475668,
+       -28.996644131908095,
+       -28.501331551324903,
+       -18.229190493224262
+      ],
+      "eflx_sh_h2osfc": [
+       -18.626553259533384,
+       -18.626552703294063,
+       -18.626552794017798,
+       -18.626553071101316,
+       -18.626552580125896,
+       -27.336151423782855,
+       -27.45795554621312,
+       -27.237650297953465,
+       -27.15969301688246,
+       -27.060041185404476,
+       -27.864865605091452,
+       -28.131695510069406,
+       -28.517253793475668,
+       -28.996644131908095,
+       -28.501331551324903,
+       -18.229190493224262
+      ],
+      "qflx_evap_soi": [
+       -9.938880946623314e-08,
+       -9.938883297366434e-08,
+       -9.938874836201164e-08,
+       -9.938877494541472e-08,
+       -9.938888781979532e-08,
+       -2.338608049493382e-07,
+       -2.2775511615326054e-07,
+       -2.2886131892679043e-07,
+       -2.2786921522665522e-07,
+       -2.2827554604118157e-07,
+       -2.0940344986994019e-07,
+       -2.1333786957661255e-07,
+       -2.417375801093493e-07,
+       -2.4101456981076174e-07,
+       -2.3488929464542305e-07,
+       -5.926228582434347e-08
+      ],
+      "qflx_ev_snow": [
+       -9.938880946623314e-08,
+       -9.938883297366434e-08,
+       -9.938874836201164e-08,
+       -9.938877494541472e-08,
+       -9.938888781979532e-08,
+       -2.338608049493382e-07,
+       -2.2775511615326054e-07,
+       -2.2886131892679043e-07,
+       -2.2786921522665522e-07,
+       -2.2827554604118157e-07,
+       -2.0940344986994019e-07,
+       -2.1333786957661255e-07,
+       -2.417375801093493e-07,
+       -2.4101456981076174e-07,
+       -2.3488929464542305e-07,
+       -5.926228582434347e-08
+      ],
+      "qflx_ev_soil": [
+       -4.671593633425977e-07,
+       -4.671593592461983e-07,
+       -4.6715936275969297e-07,
+       -4.6715936345139056e-07,
+       -4.6715935659054507e-07,
+       -5.631702528765463e-07,
+       -5.622280463792317e-07,
+       -5.561213169385317e-07,
+       -5.538908683079341e-07,
+       -5.479668692208399e-07,
+       -4.953496020952107e-07,
+       -5.033363966256434e-07,
+       -5.210764682289794e-07,
+       -5.530725918689344e-07,
+       -5.379326743738243e-07,
+       -2.3085002241060264e-07
+      ],
+      "qflx_ev_h2osfc": [
+       -4.671593633425977e-07,
+       -4.671593592461983e-07,
+       -4.6715936275969297e-07,
+       -4.6715936345139056e-07,
+       -4.6715935659054507e-07,
+       -5.631702528765463e-07,
+       -5.622280463792317e-07,
+       -5.561213169385317e-07,
+       -5.538908683079341e-07,
+       -5.479668692208399e-07,
+       -4.953496020952107e-07,
+       -5.033363966256434e-07,
+       -5.210764682289794e-07,
+       -5.530725918689344e-07,
+       -5.379326743738243e-07,
+       -2.3085002241060264e-07
+      ],
+      "htvp": [
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0,
+       2834700.0
+      ],
+      "cgrnds": [
+       0.7788284678783256,
+       0.778828466075477,
+       0.7788284725645745,
+       0.7788284705258209,
+       0.7788284618691798,
+       1.0627204057895783,
+       1.063270995954952,
+       1.060504582705415,
+       1.055952364395345,
+       1.048686928115036,
+       1.0436766387879441,
+       1.042571503271131,
+       1.0351774965383937,
+       1.034734142650487,
+       1.0175386395429755,
+       0.9178335305467396
+      ],
+      "cgrndl": [
+       4.086142332344468e-08,
+       4.0861421029475876e-08,
+       4.086142928628991e-08,
+       4.0861426692152974e-08,
+       4.086141567732524e-08,
+       3.793459634085226e-08,
+       3.8388117879786785e-08,
+       3.7710764863214403e-08,
+       3.754982478112898e-08,
+       3.685042849640274e-08,
+       3.293329834025906e-08,
+       3.327969369310313e-08,
+       3.2148429567683485e-08,
+       3.535011706063935e-08,
+       3.4362699328953406e-08,
+       2.178282715340733e-08
+      ],
+      "col_of_patch": [
+       1.0,
+       2.0,
+       3.0,
+       4.0,
+       5.0,
+       6.0,
+       7.0,
+       8.0,
+       9.0,
+       10.0,
+       11.0,
+       12.0,
+       13.0,
+       14.0,
+       15.0,
+       16.0
+      ],
+      "col_of_sum": 16.0
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "lwrad_emit",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 179.27366829328028
+      },
+      {
+       "variable": "dlwrad_emit",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 3.001138708901756
+      },
+      {
+       "variable": "lwrad_emit_snow",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 179.27366829328028
+      },
+      {
+       "variable": "lwrad_emit_soil",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 135.2274424317063
+      },
+      {
+       "variable": "lwrad_emit_h2osfc",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 135.2274424317063
+      },
+      {
+       "variable": "eflx_gnet",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 7.28491668642587
+      },
+      {
+       "variable": "sabg_chk",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 94.38576894042636
+      },
+      {
+       "variable": "eflx_gnet_snow",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 7.28491668642587
+      },
+      {
+       "variable": "eflx_gnet_soil",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 415.9298333885176
+      },
+      {
+       "variable": "eflx_gnet_h2osfc",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 415.9298333885176
+      },
+      {
+       "variable": "dgnetdT",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": -3.9807200195802595
+      },
+      {
+       "variable": "eflx_gnet_top",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": -3.252556713337217
+      },
+      {
+       "variable": "eflx_gnet_snow_top",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": -3.252556713337217
+      },
+      {
+       "variable": "sabg_lyr_top",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 83.84829554066327
+      },
+      {
+       "variable": "cgrnd",
+       "time": 0.0,
+       "coords": {
+        "patch": 16
+       },
+       "expected": 0.9795813106785033
+      },
+      {
+       "variable": "hs",
+       "time": 0.0,
+       "expected": 7.28491668642587
+      },
+      {
+       "variable": "dhsdT",
+       "time": 0.0,
+       "expected": -3.9807200195802595
+      },
+      {
+       "variable": "hs_soil",
+       "time": 0.0,
+       "expected": 415.9298333885176
+      },
+      {
+       "variable": "hs_h2osfc",
+       "time": 0.0,
+       "expected": 415.9298333885176
+      },
+      {
+       "variable": "hs_top",
+       "time": 0.0,
+       "expected": -3.252556713337217
+      },
+      {
+       "variable": "hs_top_snow",
+       "time": 0.0,
+       "expected": -3.252556713337217
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 1
+       },
+       "expected": 83.84829554066327
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 3
+       },
+       "expected": 2.4311364234852415
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 5
+       },
+       "expected": 0.2726996944793515
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 8
+       },
+       "expected": 0.0
+      },
+      {
+       "variable": "sabg_lyr_col",
+       "time": 0.0,
+       "coords": {
+        "slyr": 10
+       },
+       "expected": 0.0
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
