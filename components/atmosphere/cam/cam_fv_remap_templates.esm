@@ -1,0 +1,6194 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cam_fv_remap_templates",
+  "description": "The shared match-less templates of the CAM FV (lat-lon) dycore Lagrangian vertical remap stage (stage2/cam_fv_remap.esm and its one parametrized rule cam_fv_remap_integral in esd_rules/cam_fv_remap.esm, imported six times with rename + rebind as the cam_fv_remap_integral_{pt,q1,q2,q3,u,v} instances). Holds the conservative-remap cell closed form (cam_fv_remap_cell: the map1_ppm/mapn_ppm_tracer target-cell integral of the PPM2M parabola of one source layer over its overlap with the target layer, times the overlap, divided by the target thickness) and the PPM2M reconstruction chain of mapz_module.F90 ppm2m/steepz/kmppm (the delq/d4 slopes, the sign-preserving dc and the unfiltered df2, the 4th-order provisional edges edge4, the steepz alfa and its steepen blend, the area-preserving top/bottom cubics as raw-edge laws cam_fv_ppm_top_cubic_aL1r/aL2r and cam_fv_ppm_bot_cubic_aL32r/aR32r with their per-iv boundary clamps cam_fv_ppm_top_aL1/top_aL2/top_dc1 and cam_fv_ppm_bot_aL32/bot_aR32/bot_dc32, the Huynh second constraint of the kord >= 7 branch with its fac = 1.5 parameter, and the kmppm limiter families lmt0/lmt1/lmt2: the boundary pair aL/aR/a6 selectors cam_fv_ppm_boundary_aL/aR/a6 apply the lmt = 0 constraint at k = 1, 2, 31, 32 and pass the interior limiter result (mid) through, the interior lmt1 (kord <= 6, monotone) and lmt2 (kord >= 7, positive-definite) constraint templates). Index reads are clamped to the 32-layer extent so the dead branches of the boundary ifelse guards stay in bounds; the limiter fmin division is guarded by max(a6, -1e300) so the dead a6 = 0 branches stay finite; every formula follows the Fortran operation order bit for bit (km = 32 and the km <= 32 guard of the iv = -1 top clamp are constant in the CAM f19 configuration; the pt/q2 wall-averaged edges of the u/v remaps live in the model).",
+  "tags": [
+   "eqesm:stage2",
+   "model:atmosphere",
+   "dynamics:vertical-remap"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CAM6 physics sources of the instrumented cam6_4_212 fork (components/cam/src/), the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   }
+  ]
+ },
+ "index_sets": {
+  "layer": {
+   "kind": "interval",
+   "size": 32
+  },
+  "iface": {
+   "kind": "interval",
+   "size": 33
+  }
+ },
+ "expression_templates": {
+  "cam_fv_remap_cell": {
+   "description": "The CAM FV conservative-remap closed form for ONE (source layer j, target layer i) pair: the overlap length of the two layers times the average of the PPM2M parabola of source layer j over the overlap (the map1_ppm / mapn_ppm_tracer walk, mapz_module.F90:198-361 and 560-680, lowered to the analytic integral of f(s) = AL + (AR-AL+A6)*s - A6*s^2, F(s) = AL*s + (AR-AL+A6)*s^2/2 - A6*s^3/3, so the sub-layer average over [xa, xb] is AL + 0.5*(AR-AL+A6)*(xa+xb) - A6/3*(xb*(xa+xb) + xa^2)). The 1/h1 target-thickness factor is applied by the consuming equation outside the j-sum, as the mom6_ale_remap_integral rule contract requires. Coordinates are positive-down (pressure, or ln p for the pt remap): source layer j spans [z0j, z1j] with z0j the top edge, target layer i spans [L, U] with L the top edge, and the overlap is max(0, min(z1j, U) - max(z0j, L)); the sub-layer fractions xa = (max(z0j, L) - z0j)/h0j and xb = (min(z1j, U) - z0j)/h0j are measured from the top of the source layer. Params (all scalars, spelled by the single cam_fv_remap_integral rule from the source/target grids and the reconstruction coefficients): z0j/z1j the source edges, h0j the source thickness, u0j/aLj/aRj/a6j the source layer mean and the PPM2M edge/curvature coefficients (a4_1/a4_2/a4_3/a4_4), L/U the target edges (the integral bounds; L the top edge, U the bottom edge). The term is 0 when the layers do not overlap.",
+   "params": [
+    "z0j",
+    "z1j",
+    "h0j",
+    "u0j",
+    "aLj",
+    "aRj",
+    "a6j",
+    "L",
+    "U"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "<=",
+      "args": [
+       {
+        "op": "max",
+        "args": [
+         0.0,
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "min",
+            "args": [
+             "z1j",
+             "U"
+            ]
+           },
+           {
+            "op": "max",
+            "args": [
+             "z0j",
+             "L"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       0.0
+      ]
+     },
+     0.0,
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "max",
+        "args": [
+         0.0,
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "min",
+            "args": [
+             "z1j",
+             "U"
+            ]
+           },
+           {
+            "op": "max",
+            "args": [
+             "z0j",
+             "L"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "+",
+          "args": [
+           "aLj",
+           {
+            "op": "*",
+            "args": [
+             0.5,
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "+",
+                "args": [
+                 {
+                  "op": "-",
+                  "args": [
+                   "aRj",
+                   "aLj"
+                  ]
+                 },
+                 "a6j"
+                ]
+               },
+               {
+                "op": "+",
+                "args": [
+                 {
+                  "op": "/",
+                  "args": [
+                   {
+                    "op": "-",
+                    "args": [
+                     {
+                      "op": "max",
+                      "args": [
+                       "z0j",
+                       "L"
+                      ]
+                     },
+                     "z0j"
+                    ]
+                   },
+                   "h0j"
+                  ]
+                 },
+                 {
+                  "op": "/",
+                  "args": [
+                   {
+                    "op": "-",
+                    "args": [
+                     {
+                      "op": "min",
+                      "args": [
+                       "z1j",
+                       "U"
+                      ]
+                     },
+                     "z0j"
+                    ]
+                   },
+                   "h0j"
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             "a6j",
+             3.0
+            ]
+           },
+           {
+            "op": "+",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "/",
+                "args": [
+                 {
+                  "op": "-",
+                  "args": [
+                   {
+                    "op": "min",
+                    "args": [
+                     "z1j",
+                     "U"
+                    ]
+                   },
+                   "z0j"
+                  ]
+                 },
+                 "h0j"
+                ]
+               },
+               {
+                "op": "+",
+                "args": [
+                 {
+                  "op": "/",
+                  "args": [
+                   {
+                    "op": "-",
+                    "args": [
+                     {
+                      "op": "min",
+                      "args": [
+                       "z1j",
+                       "U"
+                      ]
+                     },
+                     "z0j"
+                    ]
+                   },
+                   "h0j"
+                  ]
+                 },
+                 {
+                  "op": "/",
+                  "args": [
+                   {
+                    "op": "-",
+                    "args": [
+                     {
+                      "op": "max",
+                      "args": [
+                       "z0j",
+                       "L"
+                      ]
+                     },
+                     "z0j"
+                    ]
+                   },
+                   "h0j"
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "op": "^",
+              "args": [
+               {
+                "op": "/",
+                "args": [
+                 {
+                  "op": "-",
+                  "args": [
+                   {
+                    "op": "max",
+                    "args": [
+                     "z0j",
+                     "L"
+                    ]
+                   },
+                   "z0j"
+                  ]
+                 },
+                 "h0j"
+                ]
+               },
+               2
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_delq": {
+   "description": "The PPM2M first-difference slopes delq(k) = q(k+1) - q(k), k = 1..31 (mapz_module.F90 ppm2m, the do k=2,km loop delq(k-1) = a4(1,k) - a4(1,k-1)); the k = 32 slot is the clamped dead value q(32) - q(32).",
+   "params": [
+    "q"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "-",
+     "args": [
+      {
+       "op": "index",
+       "args": [
+        "q",
+        {
+         "op": "min",
+         "args": [
+          32,
+          {
+           "op": "+",
+           "args": [
+            "k",
+            1
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "q",
+        "k"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_d4": {
+   "description": "The PPM2M neighbor-thickness sums d4(k) = delp(k-1) + delp(k), k = 2..32 (ppm2m); the k = 1 slot is the clamped dead value 2*delp(1).",
+   "params": [
+    "delp"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "delp"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "+",
+     "args": [
+      {
+       "op": "index",
+       "args": [
+        "delp",
+        {
+         "op": "max",
+         "args": [
+          1,
+          {
+           "op": "-",
+           "args": [
+            "k",
+            1
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "delp",
+        "k"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_dc": {
+   "description": "The PPM2M sign-preserving monotonicity constraint dc(k) = copysign(min(|tmp|, qmax, qmin), tmp), k = 2..31, with tmp = delp(k)*(c1*delq(k) + c2*delq(k-1))/(d4(k) + delp(k+1)), c1 = (delp(k-1) + 0.5*delp(k))/d4(k+1), c2 = (delp(k+1) + 0.5*delp(k))/d4(k), qmax = max(q(k-1), q(k), q(k+1)) - q(k) and qmin = q(k) - min(q(k-1), q(k), q(k+1)) (ppm2m); copysign(x, y) with x >= 0 is ifelse(y < 0, -x, x), matching the Fortran SIGN intrinsic (including its +|x| for y = -0.0). The k = 1, 32 slots are clamped dead values (the boundary dc(1)/dc(32) come from the top/bottom cubics in the model).",
+   "params": [
+    "q",
+    "delq",
+    "delp",
+    "d4"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "delq",
+     "delp",
+     "d4"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "ifelse",
+     "args": [
+      {
+       "op": "<",
+       "args": [
+        {
+         "op": "/",
+         "args": [
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "delp",
+              "k"
+             ]
+            },
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "*",
+               "args": [
+                {
+                 "op": "/",
+                 "args": [
+                  {
+                   "op": "+",
+                   "args": [
+                    {
+                     "op": "index",
+                     "args": [
+                      "delp",
+                      {
+                       "op": "max",
+                       "args": [
+                        1,
+                        {
+                         "op": "-",
+                         "args": [
+                          "k",
+                          1
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "op": "*",
+                     "args": [
+                      0.5,
+                      {
+                       "op": "index",
+                       "args": [
+                        "delp",
+                        "k"
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "d4",
+                    {
+                     "op": "min",
+                     "args": [
+                      32,
+                      {
+                       "op": "+",
+                       "args": [
+                        "k",
+                        1
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "delq",
+                  "k"
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "*",
+               "args": [
+                {
+                 "op": "/",
+                 "args": [
+                  {
+                   "op": "+",
+                   "args": [
+                    {
+                     "op": "index",
+                     "args": [
+                      "delp",
+                      {
+                       "op": "min",
+                       "args": [
+                        32,
+                        {
+                         "op": "+",
+                         "args": [
+                          "k",
+                          1
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "op": "*",
+                     "args": [
+                      0.5,
+                      {
+                       "op": "index",
+                       "args": [
+                        "delp",
+                        "k"
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "d4",
+                    "k"
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "delq",
+                  {
+                   "op": "max",
+                   "args": [
+                    1,
+                    {
+                     "op": "-",
+                     "args": [
+                      "k",
+                      1
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "d4",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "delp",
+              {
+               "op": "min",
+               "args": [
+                32,
+                {
+                 "op": "+",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        0.0
+       ]
+      },
+      {
+       "op": "-",
+       "args": [
+        {
+         "op": "min",
+         "args": [
+          {
+           "op": "min",
+           "args": [
+            {
+             "op": "abs",
+             "args": [
+              {
+               "op": "/",
+               "args": [
+                {
+                 "op": "*",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "delp",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "+",
+                   "args": [
+                    {
+                     "op": "*",
+                     "args": [
+                      {
+                       "op": "/",
+                       "args": [
+                        {
+                         "op": "+",
+                         "args": [
+                          {
+                           "op": "index",
+                           "args": [
+                            "delp",
+                            {
+                             "op": "max",
+                             "args": [
+                              1,
+                              {
+                               "op": "-",
+                               "args": [
+                                "k",
+                                1
+                               ]
+                              }
+                             ]
+                            }
+                           ]
+                          },
+                          {
+                           "op": "*",
+                           "args": [
+                            0.5,
+                            {
+                             "op": "index",
+                             "args": [
+                              "delp",
+                              "k"
+                             ]
+                            }
+                           ]
+                          }
+                         ]
+                        },
+                        {
+                         "op": "index",
+                         "args": [
+                          "d4",
+                          {
+                           "op": "min",
+                           "args": [
+                            32,
+                            {
+                             "op": "+",
+                             "args": [
+                              "k",
+                              1
+                             ]
+                            }
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "delq",
+                        "k"
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "op": "*",
+                     "args": [
+                      {
+                       "op": "/",
+                       "args": [
+                        {
+                         "op": "+",
+                         "args": [
+                          {
+                           "op": "index",
+                           "args": [
+                            "delp",
+                            {
+                             "op": "min",
+                             "args": [
+                              32,
+                              {
+                               "op": "+",
+                               "args": [
+                                "k",
+                                1
+                               ]
+                              }
+                             ]
+                            }
+                           ]
+                          },
+                          {
+                           "op": "*",
+                           "args": [
+                            0.5,
+                            {
+                             "op": "index",
+                             "args": [
+                              "delp",
+                              "k"
+                             ]
+                            }
+                           ]
+                          }
+                         ]
+                        },
+                        {
+                         "op": "index",
+                         "args": [
+                          "d4",
+                          "k"
+                         ]
+                        }
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "delq",
+                        {
+                         "op": "max",
+                         "args": [
+                          1,
+                          {
+                           "op": "-",
+                           "args": [
+                            "k",
+                            1
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "+",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "d4",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "delp",
+                    {
+                     "op": "min",
+                     "args": [
+                      32,
+                      {
+                       "op": "+",
+                       "args": [
+                        "k",
+                        1
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "max",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "q",
+                  {
+                   "op": "max",
+                   "args": [
+                    1,
+                    {
+                     "op": "-",
+                     "args": [
+                      "k",
+                      1
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "q",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "q",
+                  {
+                   "op": "min",
+                   "args": [
+                    32,
+                    {
+                     "op": "+",
+                     "args": [
+                      "k",
+                      1
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "min",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "q",
+                {
+                 "op": "max",
+                 "args": [
+                  1,
+                  {
+                   "op": "-",
+                   "args": [
+                    "k",
+                    1
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                {
+                 "op": "min",
+                 "args": [
+                  32,
+                  {
+                   "op": "+",
+                   "args": [
+                    "k",
+                    1
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "min",
+       "args": [
+        {
+         "op": "min",
+         "args": [
+          {
+           "op": "abs",
+           "args": [
+            {
+             "op": "/",
+             "args": [
+              {
+               "op": "*",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "delp",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "+",
+                 "args": [
+                  {
+                   "op": "*",
+                   "args": [
+                    {
+                     "op": "/",
+                     "args": [
+                      {
+                       "op": "+",
+                       "args": [
+                        {
+                         "op": "index",
+                         "args": [
+                          "delp",
+                          {
+                           "op": "max",
+                           "args": [
+                            1,
+                            {
+                             "op": "-",
+                             "args": [
+                              "k",
+                              1
+                             ]
+                            }
+                           ]
+                          }
+                         ]
+                        },
+                        {
+                         "op": "*",
+                         "args": [
+                          0.5,
+                          {
+                           "op": "index",
+                           "args": [
+                            "delp",
+                            "k"
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "d4",
+                        {
+                         "op": "min",
+                         "args": [
+                          32,
+                          {
+                           "op": "+",
+                           "args": [
+                            "k",
+                            1
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "op": "index",
+                     "args": [
+                      "delq",
+                      "k"
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "op": "*",
+                   "args": [
+                    {
+                     "op": "/",
+                     "args": [
+                      {
+                       "op": "+",
+                       "args": [
+                        {
+                         "op": "index",
+                         "args": [
+                          "delp",
+                          {
+                           "op": "min",
+                           "args": [
+                            32,
+                            {
+                             "op": "+",
+                             "args": [
+                              "k",
+                              1
+                             ]
+                            }
+                           ]
+                          }
+                         ]
+                        },
+                        {
+                         "op": "*",
+                         "args": [
+                          0.5,
+                          {
+                           "op": "index",
+                           "args": [
+                            "delp",
+                            "k"
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "d4",
+                        "k"
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "op": "index",
+                     "args": [
+                      "delq",
+                      {
+                       "op": "max",
+                       "args": [
+                        1,
+                        {
+                         "op": "-",
+                         "args": [
+                          "k",
+                          1
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "+",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "d4",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "delp",
+                  {
+                   "op": "min",
+                   "args": [
+                    32,
+                    {
+                     "op": "+",
+                     "args": [
+                      "k",
+                      1
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "max",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "q",
+                {
+                 "op": "max",
+                 "args": [
+                  1,
+                  {
+                   "op": "-",
+                   "args": [
+                    "k",
+                    1
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                {
+                 "op": "min",
+                 "args": [
+                  32,
+                  {
+                   "op": "+",
+                   "args": [
+                    "k",
+                    1
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "-",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "q",
+            "k"
+           ]
+          },
+          {
+           "op": "min",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              {
+               "op": "max",
+               "args": [
+                1,
+                {
+                 "op": "-",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "q",
+              {
+               "op": "min",
+               "args": [
+                32,
+                {
+                 "op": "+",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_df2": {
+   "description": "The PPM2M unfiltered second-difference-like slope df2(k) = tmp (the same c1/c2/tmp as cam_fv_ppm_dc, ppm2m's df2(k) = tmp), used only by the steepz switch test df2(k) != 0.",
+   "params": [
+    "delq",
+    "delp",
+    "d4"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "delq",
+     "delp",
+     "d4"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "/",
+     "args": [
+      {
+       "op": "*",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "delp",
+          "k"
+         ]
+        },
+        {
+         "op": "+",
+         "args": [
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "/",
+             "args": [
+              {
+               "op": "+",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "delp",
+                  {
+                   "op": "max",
+                   "args": [
+                    1,
+                    {
+                     "op": "-",
+                     "args": [
+                      "k",
+                      1
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "*",
+                 "args": [
+                  0.5,
+                  {
+                   "op": "index",
+                   "args": [
+                    "delp",
+                    "k"
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "d4",
+                {
+                 "op": "min",
+                 "args": [
+                  32,
+                  {
+                   "op": "+",
+                   "args": [
+                    "k",
+                    1
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "delq",
+              "k"
+             ]
+            }
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "/",
+             "args": [
+              {
+               "op": "+",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "delp",
+                  {
+                   "op": "min",
+                   "args": [
+                    32,
+                    {
+                     "op": "+",
+                     "args": [
+                      "k",
+                      1
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "*",
+                 "args": [
+                  0.5,
+                  {
+                   "op": "index",
+                   "args": [
+                    "delp",
+                    "k"
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "d4",
+                "k"
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "delq",
+              {
+               "op": "max",
+               "args": [
+                1,
+                {
+                 "op": "-",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "+",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "d4",
+          "k"
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "delp",
+          {
+           "op": "min",
+           "args": [
+            32,
+            {
+             "op": "+",
+             "args": [
+              "k",
+              1
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_edge4": {
+   "description": "The PPM2M 4th-order provisional edges a4_2(k) = q(k-1) + c1 + 2/(d4(k-1) + d4(k+1)) * (delp(k)*(c1*(a1 - a2) + a2*dc(k-1)) - delp(k-1)*a1*dc(k)) with c1 = delq(k-1)*delp(k-1)/d4(k), a1 = d4(k-1)/(d4(k) + delp(k-1)) and a2 = d4(k+1)/(d4(k) + delp(k)), k = 3..31 (ppm2m); the k = 1, 2, 32 slots are clamped dead values (the boundary edges come from the cubics in the model).",
+   "params": [
+    "q",
+    "delq",
+    "delp",
+    "d4",
+    "dc"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "delq",
+     "delp",
+     "d4",
+     "dc"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "+",
+     "args": [
+      {
+       "op": "+",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "q",
+          {
+           "op": "max",
+           "args": [
+            1,
+            {
+             "op": "-",
+             "args": [
+              "k",
+              1
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "/",
+         "args": [
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "delq",
+              {
+               "op": "max",
+               "args": [
+                1,
+                {
+                 "op": "-",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "delp",
+              {
+               "op": "max",
+               "args": [
+                1,
+                {
+                 "op": "-",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "d4",
+            "k"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "*",
+       "args": [
+        {
+         "op": "/",
+         "args": [
+          2.0,
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "d4",
+              {
+               "op": "max",
+               "args": [
+                1,
+                {
+                 "op": "-",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "d4",
+              {
+               "op": "min",
+               "args": [
+                32,
+                {
+                 "op": "+",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "-",
+         "args": [
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "delp",
+              "k"
+             ]
+            },
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "*",
+               "args": [
+                {
+                 "op": "/",
+                 "args": [
+                  {
+                   "op": "*",
+                   "args": [
+                    {
+                     "op": "index",
+                     "args": [
+                      "delq",
+                      {
+                       "op": "max",
+                       "args": [
+                        1,
+                        {
+                         "op": "-",
+                         "args": [
+                          "k",
+                          1
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "op": "index",
+                     "args": [
+                      "delp",
+                      {
+                       "op": "max",
+                       "args": [
+                        1,
+                        {
+                         "op": "-",
+                         "args": [
+                          "k",
+                          1
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "d4",
+                    "k"
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "/",
+                   "args": [
+                    {
+                     "op": "index",
+                     "args": [
+                      "d4",
+                      {
+                       "op": "max",
+                       "args": [
+                        1,
+                        {
+                         "op": "-",
+                         "args": [
+                          "k",
+                          1
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "op": "+",
+                     "args": [
+                      {
+                       "op": "index",
+                       "args": [
+                        "d4",
+                        "k"
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "delp",
+                        {
+                         "op": "max",
+                         "args": [
+                          1,
+                          {
+                           "op": "-",
+                           "args": [
+                            "k",
+                            1
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "op": "/",
+                   "args": [
+                    {
+                     "op": "index",
+                     "args": [
+                      "d4",
+                      {
+                       "op": "min",
+                       "args": [
+                        32,
+                        {
+                         "op": "+",
+                         "args": [
+                          "k",
+                          1
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "op": "+",
+                     "args": [
+                      {
+                       "op": "index",
+                       "args": [
+                        "d4",
+                        "k"
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "delp",
+                        "k"
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "*",
+               "args": [
+                {
+                 "op": "/",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "d4",
+                    {
+                     "op": "min",
+                     "args": [
+                      32,
+                      {
+                       "op": "+",
+                       "args": [
+                        "k",
+                        1
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "op": "+",
+                   "args": [
+                    {
+                     "op": "index",
+                     "args": [
+                      "d4",
+                      "k"
+                     ]
+                    },
+                    {
+                     "op": "index",
+                     "args": [
+                      "delp",
+                      "k"
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "dc",
+                  {
+                   "op": "max",
+                   "args": [
+                    1,
+                    {
+                     "op": "-",
+                     "args": [
+                      "k",
+                      1
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "delp",
+                {
+                 "op": "max",
+                 "args": [
+                  1,
+                  {
+                   "op": "-",
+                   "args": [
+                    "k",
+                    1
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "/",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "d4",
+                  {
+                   "op": "max",
+                   "args": [
+                    1,
+                    {
+                     "op": "-",
+                     "args": [
+                      "k",
+                      1
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "+",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "d4",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "delp",
+                    {
+                     "op": "max",
+                     "args": [
+                      1,
+                      {
+                       "op": "-",
+                       "args": [
+                        "k",
+                        1
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "dc",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_rat": {
+   "description": "The PPM2M steepz slope ratios rat(k) = delq(k-1)/d4(k), k = 2..32 (steepz's rat(k) = dq(k-1)/d4(k)); the k = 1 slot is the clamped dead value.",
+   "params": [
+    "delq",
+    "d4"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "delq",
+     "d4"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "/",
+     "args": [
+      {
+       "op": "index",
+       "args": [
+        "delq",
+        {
+         "op": "max",
+         "args": [
+          1,
+          {
+           "op": "-",
+           "args": [
+            "k",
+            1
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "d4",
+        "k"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_f": {
+   "description": "The PPM2M steepz curvature f(k) = (rat(k+1) - rat(k))/(delp(k-1) + delp(k) + delp(k+1)), k = 2..31 (steepz); the k = 1, 32 slots are clamped dead values.",
+   "params": [
+    "rat",
+    "delp"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "rat",
+     "delp"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "/",
+     "args": [
+      {
+       "op": "-",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "rat",
+          {
+           "op": "min",
+           "args": [
+            32,
+            {
+             "op": "+",
+             "args": [
+              "k",
+              1
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "rat",
+          "k"
+         ]
+        }
+       ]
+      },
+      {
+       "op": "+",
+       "args": [
+        {
+         "op": "+",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "delp",
+            {
+             "op": "max",
+             "args": [
+              1,
+              {
+               "op": "-",
+               "args": [
+                "k",
+                1
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "delp",
+            "k"
+           ]
+          }
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "delp",
+          {
+           "op": "min",
+           "args": [
+            32,
+            {
+             "op": "+",
+             "args": [
+              "k",
+              1
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_alfa": {
+   "description": "The PPM2M steepz switch alfa(k) = max(0, min(0.5, -0.1875*dg2/df2(k))) when f(k+1)*f(k-1) < 0 and df2(k) != 0, else 0, with dg2 = (f(k+1) - f(k-1))*((delp(k+1) - delp(k-1))^2 + d4(k)*d4(k+1)), k = 3..30 (steepz); the dead branches evaluate the guarded division at finite clamped slots only.",
+   "params": [
+    "f",
+    "df2",
+    "delp",
+    "d4"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "f",
+     "df2",
+     "delp",
+     "d4"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "ifelse",
+     "args": [
+      {
+       "op": "and",
+       "args": [
+        {
+         "op": "<",
+         "args": [
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "f",
+              {
+               "op": "min",
+               "args": [
+                32,
+                {
+                 "op": "+",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "f",
+              {
+               "op": "max",
+               "args": [
+                1,
+                {
+                 "op": "-",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          0.0
+         ]
+        },
+        {
+         "op": "!=",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "df2",
+            "k"
+           ]
+          },
+          0.0
+         ]
+        }
+       ]
+      },
+      {
+       "op": "max",
+       "args": [
+        0.0,
+        {
+         "op": "min",
+         "args": [
+          0.5,
+          {
+           "op": "/",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              -0.1875,
+              {
+               "op": "*",
+               "args": [
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "f",
+                    {
+                     "op": "min",
+                     "args": [
+                      32,
+                      {
+                       "op": "+",
+                       "args": [
+                        "k",
+                        1
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "f",
+                    {
+                     "op": "max",
+                     "args": [
+                      1,
+                      {
+                       "op": "-",
+                       "args": [
+                        "k",
+                        1
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "+",
+                 "args": [
+                  {
+                   "op": "^",
+                   "args": [
+                    {
+                     "op": "-",
+                     "args": [
+                      {
+                       "op": "index",
+                       "args": [
+                        "delp",
+                        {
+                         "op": "min",
+                         "args": [
+                          32,
+                          {
+                           "op": "+",
+                           "args": [
+                            "k",
+                            1
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "delp",
+                        {
+                         "op": "max",
+                         "args": [
+                          1,
+                          {
+                           "op": "-",
+                           "args": [
+                            "k",
+                            1
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    2
+                   ]
+                  },
+                  {
+                   "op": "*",
+                   "args": [
+                    {
+                     "op": "index",
+                     "args": [
+                      "d4",
+                      "k"
+                     ]
+                    },
+                    {
+                     "op": "index",
+                     "args": [
+                      "d4",
+                      {
+                       "op": "min",
+                       "args": [
+                        32,
+                        {
+                         "op": "+",
+                         "args": [
+                          "k",
+                          1
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "df2",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      0.0
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_steep": {
+   "description": "The PPM2M steepen blend a4_2(k) = (1 - alfa(k-1) - alfa(k))*edge4(k) + alfa(k-1)*(q(k) - dc(k)) + alfa(k)*(q(k-1) + dc(k-1)), k = 4..30 (steepz's steepen loop); the boundary slots are clamped dead values (the model replaces them with the cubic edges).",
+   "params": [
+    "alfa",
+    "edge4",
+    "q",
+    "dc"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "alfa",
+     "edge4",
+     "q",
+     "dc"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "+",
+     "args": [
+      {
+       "op": "*",
+       "args": [
+        {
+         "op": "-",
+         "args": [
+          {
+           "op": "-",
+           "args": [
+            1.0,
+            {
+             "op": "index",
+             "args": [
+              "alfa",
+              {
+               "op": "max",
+               "args": [
+                1,
+                {
+                 "op": "-",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "alfa",
+            "k"
+           ]
+          }
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "edge4",
+          "k"
+         ]
+        }
+       ]
+      },
+      {
+       "op": "+",
+       "args": [
+        {
+         "op": "*",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "alfa",
+            {
+             "op": "max",
+             "args": [
+              1,
+              {
+               "op": "-",
+               "args": [
+                "k",
+                1
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "dc",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "*",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "alfa",
+            "k"
+           ]
+          },
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              {
+               "op": "max",
+               "args": [
+                1,
+                {
+                 "op": "-",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "dc",
+              {
+               "op": "max",
+               "args": [
+                1,
+                {
+                 "op": "-",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_cubic_qm": {
+   "description": "The area-preserving boundary-cubic parabola mean qm = (d2*q1 + d1*q2)/(d1 + d2) shared by the PPM2M top cubic (q1 = q(1), q2 = q(2), d1 = delp(1), d2 = delp(2)) and the bottom cubic (q1 = q(km), q2 = q(km-1), d1 = delp(km), d2 = delp(km-1)) (ppm2m).",
+   "params": [
+    "q1",
+    "q2",
+    "d1",
+    "d2"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "d2",
+         "q1"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "d1",
+         "q2"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "+",
+      "args": [
+       "d1",
+       "d2"
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_cubic_dq": {
+   "description": "The area-preserving boundary-cubic parabola slope dq = 2*(q2 - q1)/(d1 + d2) (ppm2m, shared by the top and bottom cubics).",
+   "params": [
+    "q1",
+    "q2",
+    "d1",
+    "d2"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       2.0,
+       {
+        "op": "-",
+        "args": [
+         "q2",
+         "q1"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "+",
+      "args": [
+       "d1",
+       "d2"
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_cubic_c1": {
+   "description": "The area-preserving boundary-cubic coefficient c1 = s*(e3 - qm - d2*dq)/(d2*(2*d2^2 + d1*(d2 + 3*d1))) with qm/dq the cam_fv_ppm_cubic_qm/dq laws; the top cubic binds s = 4 and the bottom cubic s = 1 (ppm2m).",
+   "params": [
+    "q1",
+    "q2",
+    "d1",
+    "d2",
+    "e3",
+    "s"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "s",
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           "e3",
+           {
+            "op": "apply_expression_template",
+            "args": [],
+            "name": "cam_fv_ppm_cubic_qm",
+            "bindings": {
+             "q1": "q1",
+             "q2": "q2",
+             "d1": "d1",
+             "d2": "d2"
+            }
+           }
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "d2",
+           {
+            "op": "apply_expression_template",
+            "args": [],
+            "name": "cam_fv_ppm_cubic_dq",
+            "bindings": {
+             "q1": "q1",
+             "q2": "q2",
+             "d1": "d1",
+             "d2": "d2"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "d2",
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             2.0,
+             "d2"
+            ]
+           },
+           "d2"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "d1",
+           {
+            "op": "+",
+            "args": [
+             "d2",
+             {
+              "op": "*",
+              "args": [
+               3.0,
+               "d1"
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_cubic_c3": {
+   "description": "The area-preserving boundary-cubic coefficient c3 = dq - m*c1*(d2*(5*d1 + d2) - 3*d1^2) with c1 the cam_fv_ppm_cubic_c1 law; the top cubic binds m = 0.5 and the bottom cubic m = 2 (ppm2m).",
+   "params": [
+    "q1",
+    "q2",
+    "d1",
+    "d2",
+    "e3",
+    "s",
+    "m"
+   ],
+   "body": {
+    "op": "-",
+    "args": [
+     {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "cam_fv_ppm_cubic_dq",
+      "bindings": {
+       "q1": "q1",
+       "q2": "q2",
+       "d1": "d1",
+       "d2": "d2"
+      }
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "m",
+         {
+          "op": "apply_expression_template",
+          "args": [],
+          "name": "cam_fv_ppm_cubic_c1",
+          "bindings": {
+           "q1": "q1",
+           "q2": "q2",
+           "d1": "d1",
+           "d2": "d2",
+           "e3": "e3",
+           "s": "s"
+          }
+         }
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "d2",
+           {
+            "op": "+",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               5.0,
+               "d1"
+              ]
+             },
+             "d2"
+            ]
+           }
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           3.0,
+           {
+            "op": "^",
+            "args": [
+             "d1",
+             2
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_top_cubic_aL2r": {
+   "description": "The PPM2M area-preserving top-boundary cubic, raw edge a4_2(2) = qm - 0.25*c1*d1*d2*(d2 + 3*d1) (before the [min(q1, q2), max(q1, q2)] clamp and the iv = 0 floor), with qm/c1 the cam_fv_ppm_cubic_qm/c1 laws (s = 4) and e3 = a4_2(3) the 4th-order edge fixed at the top of layer 3 (ppm2m).",
+   "params": [
+    "q1",
+    "q2",
+    "d1",
+    "d2",
+    "e3"
+   ],
+   "body": {
+    "op": "-",
+    "args": [
+     {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "cam_fv_ppm_cubic_qm",
+      "bindings": {
+       "q1": "q1",
+       "q2": "q2",
+       "d1": "d1",
+       "d2": "d2"
+      }
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             0.25,
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "cam_fv_ppm_cubic_c1",
+              "bindings": {
+               "q1": "q1",
+               "q2": "q2",
+               "d1": "d1",
+               "d2": "d2",
+               "e3": "e3",
+               "s": 4.0
+              }
+             }
+            ]
+           },
+           "d1"
+          ]
+         },
+         "d2"
+        ]
+       },
+       {
+        "op": "+",
+        "args": [
+         "d2",
+         {
+          "op": "*",
+          "args": [
+           3.0,
+           "d1"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_top_cubic_aL1r": {
+   "description": "The PPM2M area-preserving top-boundary cubic, raw edge a4_2(1) = d1*(2*c1*d1^2 - c3) + a4_2(2) (before the per-iv clamps), with c1/c3 the cam_fv_ppm_cubic_c1/c3 laws (s = 4, m = 0.5) and a4_2(2) the cam_fv_ppm_top_cubic_aL2r law (ppm2m).",
+   "params": [
+    "q1",
+    "q2",
+    "d1",
+    "d2",
+    "e3"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "d1",
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           2.0,
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "cam_fv_ppm_cubic_c1",
+              "bindings": {
+               "q1": "q1",
+               "q2": "q2",
+               "d1": "d1",
+               "d2": "d2",
+               "e3": "e3",
+               "s": 4.0
+              }
+             },
+             {
+              "op": "^",
+              "args": [
+               "d1",
+               2
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "op": "apply_expression_template",
+          "args": [],
+          "name": "cam_fv_ppm_cubic_c3",
+          "bindings": {
+           "q1": "q1",
+           "q2": "q2",
+           "d1": "d1",
+           "d2": "d2",
+           "e3": "e3",
+           "s": 4.0,
+           "m": 0.5
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "cam_fv_ppm_top_cubic_aL2r",
+      "bindings": {
+       "q1": "q1",
+       "q2": "q2",
+       "d1": "d1",
+       "d2": "d2",
+       "e3": "e3"
+      }
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_top_aL1": {
+   "description": "The PPM2M top-boundary edge a4_2(1) after the per-iv treatment (ppm2m): iv = 0 (tracers) max(0, a4_2(1)); iv = -1 (winds) the sign-preserving clamp a4_2(1) = 0 when q1*a4_2(1) <= 0 else copysign(min(|q1|, |a4_2(1)|), q1) (km = 32 <= 32 in the CAM f19 configuration, so the guard is always taken); iv = 1 (temperature) leaves the cubic edge untouched. a4_2(1) is the cam_fv_ppm_top_cubic_aL1r raw edge.",
+   "params": [
+    "q1",
+    "q2",
+    "d1",
+    "d2",
+    "e3",
+    "iv"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "==",
+      "args": [
+       "iv",
+       0
+      ]
+     },
+     {
+      "op": "max",
+      "args": [
+       0.0,
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "cam_fv_ppm_top_cubic_aL1r",
+        "bindings": {
+         "q1": "q1",
+         "q2": "q2",
+         "d1": "d1",
+         "d2": "d2",
+         "e3": "e3"
+        }
+       }
+      ]
+     },
+     {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "==",
+        "args": [
+         "iv",
+         -1
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": "<=",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "q1",
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "cam_fv_ppm_top_cubic_aL1r",
+              "bindings": {
+               "q1": "q1",
+               "q2": "q2",
+               "d1": "d1",
+               "d2": "d2",
+               "e3": "e3"
+              }
+             }
+            ]
+           },
+           0.0
+          ]
+         },
+         0.0,
+         {
+          "op": "ifelse",
+          "args": [
+           {
+            "op": "<",
+            "args": [
+             "q1",
+             0.0
+            ]
+           },
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "min",
+              "args": [
+               {
+                "op": "abs",
+                "args": [
+                 "q1"
+                ]
+               },
+               {
+                "op": "abs",
+                "args": [
+                 {
+                  "op": "apply_expression_template",
+                  "args": [],
+                  "name": "cam_fv_ppm_top_cubic_aL1r",
+                  "bindings": {
+                   "q1": "q1",
+                   "q2": "q2",
+                   "d1": "d1",
+                   "d2": "d2",
+                   "e3": "e3"
+                  }
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "op": "min",
+            "args": [
+             {
+              "op": "abs",
+              "args": [
+               "q1"
+              ]
+             },
+             {
+              "op": "abs",
+              "args": [
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "cam_fv_ppm_top_cubic_aL1r",
+                "bindings": {
+                 "q1": "q1",
+                 "q2": "q2",
+                 "d1": "d1",
+                 "d2": "d2",
+                 "e3": "e3"
+                }
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "cam_fv_ppm_top_cubic_aL1r",
+        "bindings": {
+         "q1": "q1",
+         "q2": "q2",
+         "d1": "d1",
+         "d2": "d2",
+         "e3": "e3"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_top_aL2": {
+   "description": "The PPM2M top-boundary edge a4_2(2) = clamp(a4_2(2), min(q1, q2), max(q1, q2)) (no over-/undershoot) with a4_2(2) the cam_fv_ppm_top_cubic_aL2r raw edge, then the iv = 0 (tracer) non-negativity max(0, a4_2(2)) (iv = -1 and iv = 1 leave the clamped edge untouched) (ppm2m).",
+   "params": [
+    "q1",
+    "q2",
+    "d1",
+    "d2",
+    "e3",
+    "iv"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "==",
+      "args": [
+       "iv",
+       0
+      ]
+     },
+     {
+      "op": "max",
+      "args": [
+       0.0,
+       {
+        "op": "min",
+        "args": [
+         {
+          "op": "max",
+          "args": [
+           "q1",
+           "q2"
+          ]
+         },
+         {
+          "op": "max",
+          "args": [
+           {
+            "op": "min",
+            "args": [
+             "q1",
+             "q2"
+            ]
+           },
+           {
+            "op": "apply_expression_template",
+            "args": [],
+            "name": "cam_fv_ppm_top_cubic_aL2r",
+            "bindings": {
+             "q1": "q1",
+             "q2": "q2",
+             "d1": "d1",
+             "d2": "d2",
+             "e3": "e3"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "min",
+      "args": [
+       {
+        "op": "max",
+        "args": [
+         "q1",
+         "q2"
+        ]
+       },
+       {
+        "op": "max",
+        "args": [
+         {
+          "op": "min",
+          "args": [
+           "q1",
+           "q2"
+          ]
+         },
+         {
+          "op": "apply_expression_template",
+          "args": [],
+          "name": "cam_fv_ppm_top_cubic_aL2r",
+          "bindings": {
+           "q1": "q1",
+           "q2": "q2",
+           "d1": "d1",
+           "d2": "d2",
+           "e3": "e3"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_top_dc1": {
+   "description": "The PPM2M top-boundary monotonicity offset dc(1) = 0.5*(q1 - a4_2(1)) computed from the RAW cubic edge (before the iv clamps), used by the k = 1 lmt = 0 limiter (ppm2m).",
+   "params": [
+    "q1",
+    "q2",
+    "d1",
+    "d2",
+    "e3"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     0.5,
+     {
+      "op": "-",
+      "args": [
+       "q1",
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "cam_fv_ppm_top_cubic_aL1r",
+        "bindings": {
+         "q1": "q1",
+         "q2": "q2",
+         "d1": "d1",
+         "d2": "d2",
+         "e3": "e3"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_bot_cubic_aL32r": {
+   "description": "The PPM2M area-preserving bottom-boundary cubic, raw edge a4_2(32) = qm - c1*d1*d2*(d2 + 3*d1) (before the [min(q31, q32), max(q31, q32)] clamp), with qm/c1 the cam_fv_ppm_cubic_qm/c1 laws (s = 1) and e31 = a4_2(31) the 4th-order edge fixed at the top of layer 32; the parabola passes through (q31, d2) and (q32, d1) (ppm2m).",
+   "params": [
+    "q31",
+    "q32",
+    "d1",
+    "d2",
+    "e31"
+   ],
+   "body": {
+    "op": "-",
+    "args": [
+     {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "cam_fv_ppm_cubic_qm",
+      "bindings": {
+       "q1": "q32",
+       "q2": "q31",
+       "d1": "d1",
+       "d2": "d2"
+      }
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "cam_fv_ppm_cubic_c1",
+              "bindings": {
+               "q1": "q32",
+               "q2": "q31",
+               "d1": "d1",
+               "d2": "d2",
+               "e3": "e31",
+               "s": 1.0
+              }
+             },
+             "d1"
+            ]
+           },
+           "d2"
+          ]
+         },
+         {
+          "op": "+",
+          "args": [
+           "d2",
+           {
+            "op": "*",
+            "args": [
+             3.0,
+             "d1"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_bot_cubic_aR32r": {
+   "description": "The PPM2M area-preserving bottom-boundary cubic, raw edge a4_3(32) = d1*(8*c1*d1^2 - c3) + a4_2(32) (before the per-iv clamps), with c1/c3 the cam_fv_ppm_cubic_c1/c3 laws (s = 1, m = 2) and a4_2(32) the cam_fv_ppm_bot_cubic_aL32r law (ppm2m).",
+   "params": [
+    "q31",
+    "q32",
+    "d1",
+    "d2",
+    "e31"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "d1",
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           8.0,
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "cam_fv_ppm_cubic_c1",
+              "bindings": {
+               "q1": "q32",
+               "q2": "q31",
+               "d1": "d1",
+               "d2": "d2",
+               "e3": "e31",
+               "s": 1.0
+              }
+             },
+             {
+              "op": "^",
+              "args": [
+               "d1",
+               2
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "op": "apply_expression_template",
+          "args": [],
+          "name": "cam_fv_ppm_cubic_c3",
+          "bindings": {
+           "q1": "q32",
+           "q2": "q31",
+           "d1": "d1",
+           "d2": "d2",
+           "e3": "e31",
+           "s": 1.0,
+           "m": 2.0
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "cam_fv_ppm_bot_cubic_aL32r",
+      "bindings": {
+       "q31": "q31",
+       "q32": "q32",
+       "d1": "d1",
+       "d2": "d2",
+       "e31": "e31"
+      }
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_bot_aL32": {
+   "description": "The PPM2M bottom-boundary edge a4_2(32) = clamp(a4_2(32), min(q31, q32), max(q31, q32)) (no over-/undershoot) with a4_2(32) the cam_fv_ppm_bot_cubic_aL32r raw edge; no iv treatment at a4_2(32) (the iv clamps at the bottom apply to a4_3(32) only) (ppm2m).",
+   "params": [
+    "q31",
+    "q32",
+    "d1",
+    "d2",
+    "e31"
+   ],
+   "body": {
+    "op": "min",
+    "args": [
+     {
+      "op": "max",
+      "args": [
+       "q32",
+       "q31"
+      ]
+     },
+     {
+      "op": "max",
+      "args": [
+       {
+        "op": "min",
+        "args": [
+         "q32",
+         "q31"
+        ]
+       },
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "cam_fv_ppm_bot_cubic_aL32r",
+        "bindings": {
+         "q31": "q31",
+         "q32": "q32",
+         "d1": "d1",
+         "d2": "d2",
+         "e31": "e31"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_bot_aR32": {
+   "description": "The PPM2M bottom-boundary edge a4_3(32) after the per-iv treatment (ppm2m): iv = 0 max(0, a4_3(32)); iv = -1 the sign-preserving clamp a4_3(32) = 0 when q32*a4_3(32) <= 0 else copysign(min(|q32|, |a4_3(32)|), q32); iv = 1 leaves the cam_fv_ppm_bot_cubic_aR32r raw edge untouched.",
+   "params": [
+    "q31",
+    "q32",
+    "d1",
+    "d2",
+    "e31",
+    "iv"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "==",
+      "args": [
+       "iv",
+       0
+      ]
+     },
+     {
+      "op": "max",
+      "args": [
+       0.0,
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "cam_fv_ppm_bot_cubic_aR32r",
+        "bindings": {
+         "q31": "q31",
+         "q32": "q32",
+         "d1": "d1",
+         "d2": "d2",
+         "e31": "e31"
+        }
+       }
+      ]
+     },
+     {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "==",
+        "args": [
+         "iv",
+         -1
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": "<=",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "q32",
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "cam_fv_ppm_bot_cubic_aR32r",
+              "bindings": {
+               "q31": "q31",
+               "q32": "q32",
+               "d1": "d1",
+               "d2": "d2",
+               "e31": "e31"
+              }
+             }
+            ]
+           },
+           0.0
+          ]
+         },
+         0.0,
+         {
+          "op": "ifelse",
+          "args": [
+           {
+            "op": "<",
+            "args": [
+             "q32",
+             0.0
+            ]
+           },
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "min",
+              "args": [
+               {
+                "op": "abs",
+                "args": [
+                 "q32"
+                ]
+               },
+               {
+                "op": "abs",
+                "args": [
+                 {
+                  "op": "apply_expression_template",
+                  "args": [],
+                  "name": "cam_fv_ppm_bot_cubic_aR32r",
+                  "bindings": {
+                   "q31": "q31",
+                   "q32": "q32",
+                   "d1": "d1",
+                   "d2": "d2",
+                   "e31": "e31"
+                  }
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "op": "min",
+            "args": [
+             {
+              "op": "abs",
+              "args": [
+               "q32"
+              ]
+             },
+             {
+              "op": "abs",
+              "args": [
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "cam_fv_ppm_bot_cubic_aR32r",
+                "bindings": {
+                 "q31": "q31",
+                 "q32": "q32",
+                 "d1": "d1",
+                 "d2": "d2",
+                 "e31": "e31"
+                }
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "cam_fv_ppm_bot_cubic_aR32r",
+        "bindings": {
+         "q31": "q31",
+         "q32": "q32",
+         "d1": "d1",
+         "d2": "d2",
+         "e31": "e31"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_bot_dc32": {
+   "description": "The PPM2M bottom-boundary monotonicity offset dc(32) = 0.5*(a4_3(32) - q32) computed from the RAW cubic edge (before the iv clamps), used by the k = 32 lmt = 0 limiter (ppm2m).",
+   "params": [
+    "q31",
+    "q32",
+    "d1",
+    "d2",
+    "e31"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     0.5,
+     {
+      "op": "-",
+      "args": [
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "cam_fv_ppm_bot_cubic_aR32r",
+        "bindings": {
+         "q31": "q31",
+         "q32": "q32",
+         "d1": "d1",
+         "d2": "d2",
+         "e31": "e31"
+        }
+       },
+       "q32"
+      ]
+     }
+    ]
+   }
+  },
+  "cam_fv_ppm_huynh_aL": {
+   "description": "The Huynh second constraint on the left edge, a4_2(k) = min(max(a4_2(k), qmin), qmax) with pmp = 2*dc(k), qmp = q(k) - pmp, lac = q(k) + fac*h2(k+1) - dc(k), h2(k+1) = dc(k+2) - dc(k), qmin = min(q(k), qmp, lac) and qmax = max(q(k), qmp, lac) (kmppm, mapz_module.F90:922-952, the kord >= 7 branch with fac = 1.5 for kord = 7); the dc reads are clamped so the boundary slots stay in bounds (the model replaces k <= 2 and k >= 31 with the lmt = 0 boundary results).",
+   "params": [
+    "q",
+    "dc",
+    "aL",
+    "fac"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "dc",
+     "aL",
+     "fac"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "min",
+     "args": [
+      {
+       "op": "max",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "aL",
+          "k"
+         ]
+        },
+        {
+         "op": "min",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "q",
+            "k"
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "*",
+             "args": [
+              2.0,
+              {
+               "op": "index",
+               "args": [
+                "dc",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              },
+              {
+               "op": "*",
+               "args": [
+                "fac",
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "dc",
+                    {
+                     "op": "min",
+                     "args": [
+                      32,
+                      {
+                       "op": "+",
+                       "args": [
+                        "k",
+                        2
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "dc",
+                    "k"
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "dc",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "max",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "q",
+          "k"
+         ]
+        },
+        {
+         "op": "-",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "q",
+            "k"
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            2.0,
+            {
+             "op": "index",
+             "args": [
+              "dc",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "-",
+         "args": [
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "*",
+             "args": [
+              "fac",
+              {
+               "op": "-",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "dc",
+                  {
+                   "op": "min",
+                   "args": [
+                    32,
+                    {
+                     "op": "+",
+                     "args": [
+                      "k",
+                      2
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "dc",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "dc",
+            "k"
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_huynh_aR": {
+   "description": "The Huynh second constraint on the right edge, a4_3(k) = min(max(a4_3(k), qmin), qmax) with pmp = 2*dc(k), qmp = q(k) + pmp, lac = q(k) + fac*h2(k-1) + dc(k), h2(k-1) = dc(k) - dc(k-2), qmin = min(q(k), qmp, lac) and qmax = max(q(k), qmp, lac) (kmppm, kord >= 7 branch, fac = 1.5 for kord = 7).",
+   "params": [
+    "q",
+    "dc",
+    "aR",
+    "fac"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "dc",
+     "aR",
+     "fac"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "min",
+     "args": [
+      {
+       "op": "max",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "aR",
+          "k"
+         ]
+        },
+        {
+         "op": "min",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "q",
+            "k"
+           ]
+          },
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "*",
+             "args": [
+              2.0,
+              {
+               "op": "index",
+               "args": [
+                "dc",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              },
+              {
+               "op": "*",
+               "args": [
+                "fac",
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "dc",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "dc",
+                    {
+                     "op": "max",
+                     "args": [
+                      1,
+                      {
+                       "op": "-",
+                       "args": [
+                        "k",
+                        2
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "dc",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "max",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "q",
+          "k"
+         ]
+        },
+        {
+         "op": "+",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "q",
+            "k"
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            2.0,
+            {
+             "op": "index",
+             "args": [
+              "dc",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "+",
+         "args": [
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "*",
+             "args": [
+              "fac",
+              {
+               "op": "-",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "dc",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "dc",
+                  {
+                   "op": "max",
+                   "args": [
+                    1,
+                    {
+                     "op": "-",
+                     "args": [
+                      "k",
+                      2
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "dc",
+            "k"
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_lmt1_aL": {
+   "description": "The kmppm lmt = 1 (improved full monotonicity, kord <= 6) left-edge constraint a4_2(k) = q(k) - copysign(min(|qmp|, |a4_2(k) - q(k)|), qmp) with qmp = 2*dc(k) (kmppm, the lmt = 1 branch); the interior lmt1 of the pt (iv = 1, kord = 4) and u/v (iv = -1, kord = 4) remaps.",
+   "params": [
+    "q",
+    "dc",
+    "aL"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "dc",
+     "aL"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "-",
+     "args": [
+      {
+       "op": "index",
+       "args": [
+        "q",
+        "k"
+       ]
+      },
+      {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "<",
+         "args": [
+          {
+           "op": "*",
+           "args": [
+            2.0,
+            {
+             "op": "index",
+             "args": [
+              "dc",
+              "k"
+             ]
+            }
+           ]
+          },
+          0.0
+         ]
+        },
+        {
+         "op": "-",
+         "args": [
+          {
+           "op": "min",
+           "args": [
+            {
+             "op": "abs",
+             "args": [
+              {
+               "op": "*",
+               "args": [
+                2.0,
+                {
+                 "op": "index",
+                 "args": [
+                  "dc",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "abs",
+             "args": [
+              {
+               "op": "-",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "aL",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "q",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "min",
+         "args": [
+          {
+           "op": "abs",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              2.0,
+              {
+               "op": "index",
+               "args": [
+                "dc",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "abs",
+           "args": [
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "aL",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_lmt1_aR": {
+   "description": "The kmppm lmt = 1 right-edge constraint a4_3(k) = q(k) + copysign(min(|qmp|, |a4_3(k) - q(k)|), qmp) with qmp = 2*dc(k) (kmppm, the lmt = 1 branch).",
+   "params": [
+    "q",
+    "dc",
+    "aR"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "dc",
+     "aR"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "+",
+     "args": [
+      {
+       "op": "index",
+       "args": [
+        "q",
+        "k"
+       ]
+      },
+      {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "<",
+         "args": [
+          {
+           "op": "*",
+           "args": [
+            2.0,
+            {
+             "op": "index",
+             "args": [
+              "dc",
+              "k"
+             ]
+            }
+           ]
+          },
+          0.0
+         ]
+        },
+        {
+         "op": "-",
+         "args": [
+          {
+           "op": "min",
+           "args": [
+            {
+             "op": "abs",
+             "args": [
+              {
+               "op": "*",
+               "args": [
+                2.0,
+                {
+                 "op": "index",
+                 "args": [
+                  "dc",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "abs",
+             "args": [
+              {
+               "op": "-",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "aR",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "q",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "min",
+         "args": [
+          {
+           "op": "abs",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              2.0,
+              {
+               "op": "index",
+               "args": [
+                "dc",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "abs",
+           "args": [
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "aR",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_lmt2_aL": {
+   "description": "The kmppm lmt = 2 (positive-definite, kord >= 7) left-edge constraint: when |a4_3(k) - a4_2(k)| < -a4_4(k) and fmin = q(k) + 0.25*(a4_3(k) - a4_2(k))^2/a4_4(k) + a4_4(k)/12 < 0, the fix branches a4_2(k) = q(k) (both edges below q), a4_2(k) unchanged (a4_3(k) > a4_2(k), the A6 = 3*(a4_2(k) - q) branch moves a4_3 only) or a4_2(k) = a4_3(k) - 3*(a4_3(k) - q(k)) = 3*q(k) - 2*a4_3(k) (kmppm, the lmt = 2 branch); the fmin division is guarded by max(a4_4(k), -1e300) so the dead a4_4 = 0 slots stay finite.",
+   "params": [
+    "q",
+    "aL",
+    "aR",
+    "a6"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "aL",
+     "aR",
+     "a6"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "ifelse",
+     "args": [
+      {
+       "op": "and",
+       "args": [
+        {
+         "op": "<",
+         "args": [
+          {
+           "op": "abs",
+           "args": [
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "aR",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "aL",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "a6",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "<",
+         "args": [
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              },
+              {
+               "op": "/",
+               "args": [
+                {
+                 "op": "*",
+                 "args": [
+                  0.25,
+                  {
+                   "op": "^",
+                   "args": [
+                    {
+                     "op": "-",
+                     "args": [
+                      {
+                       "op": "index",
+                       "args": [
+                        "aR",
+                        "k"
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "aL",
+                        "k"
+                       ]
+                      }
+                     ]
+                    },
+                    2
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "max",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "a6",
+                    "k"
+                   ]
+                  },
+                  -1e+300
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "/",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "a6",
+                "k"
+               ]
+              },
+              12.0
+             ]
+            }
+           ]
+          },
+          0.0
+         ]
+        }
+       ]
+      },
+      {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "and",
+         "args": [
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aR",
+              "k"
+             ]
+            }
+           ]
+          },
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aL",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "q",
+          "k"
+         ]
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": ">",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "aR",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aL",
+              "k"
+             ]
+            }
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "aL",
+            "k"
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              3.0,
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              }
+             ]
+            },
+            {
+             "op": "*",
+             "args": [
+              2.0,
+              {
+               "op": "index",
+               "args": [
+                "aR",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "aL",
+        "k"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_lmt2_aR": {
+   "description": "The kmppm lmt = 2 right-edge constraint: the fix branches a4_3(k) = q(k), a4_3(k) = a4_2(k) - 3*(a4_2(k) - q(k)) = 3*q(k) - 2*a4_2(k) or unchanged (kmppm, the lmt = 2 branch; the same |da1| < -a6 and fmin < 0 guards as cam_fv_ppm_lmt2_aL).",
+   "params": [
+    "q",
+    "aL",
+    "aR",
+    "a6"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "aL",
+     "aR",
+     "a6"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "ifelse",
+     "args": [
+      {
+       "op": "and",
+       "args": [
+        {
+         "op": "<",
+         "args": [
+          {
+           "op": "abs",
+           "args": [
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "aR",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "aL",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "a6",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "<",
+         "args": [
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              },
+              {
+               "op": "/",
+               "args": [
+                {
+                 "op": "*",
+                 "args": [
+                  0.25,
+                  {
+                   "op": "^",
+                   "args": [
+                    {
+                     "op": "-",
+                     "args": [
+                      {
+                       "op": "index",
+                       "args": [
+                        "aR",
+                        "k"
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "aL",
+                        "k"
+                       ]
+                      }
+                     ]
+                    },
+                    2
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "max",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "a6",
+                    "k"
+                   ]
+                  },
+                  -1e+300
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "/",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "a6",
+                "k"
+               ]
+              },
+              12.0
+             ]
+            }
+           ]
+          },
+          0.0
+         ]
+        }
+       ]
+      },
+      {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "and",
+         "args": [
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aR",
+              "k"
+             ]
+            }
+           ]
+          },
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aL",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "q",
+          "k"
+         ]
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": ">",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "aR",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aL",
+              "k"
+             ]
+            }
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              3.0,
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              }
+             ]
+            },
+            {
+             "op": "*",
+             "args": [
+              2.0,
+              {
+               "op": "index",
+               "args": [
+                "aL",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "aR",
+            "k"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "aR",
+        "k"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_lmt2_a6": {
+   "description": "The kmppm lmt = 2 curvature update: the fix branches a4_4(k) = 0, a4_4(k) = 3*(a4_2(k) - q(k)) or a4_4(k) = 3*(a4_3(k) - q(k)), else the input a4_4(k) unchanged (kmppm, the lmt = 2 branch).",
+   "params": [
+    "q",
+    "aL",
+    "aR",
+    "a6"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "aL",
+     "aR",
+     "a6"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "ifelse",
+     "args": [
+      {
+       "op": "and",
+       "args": [
+        {
+         "op": "<",
+         "args": [
+          {
+           "op": "abs",
+           "args": [
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "aR",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "aL",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "a6",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "<",
+         "args": [
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              },
+              {
+               "op": "/",
+               "args": [
+                {
+                 "op": "*",
+                 "args": [
+                  0.25,
+                  {
+                   "op": "^",
+                   "args": [
+                    {
+                     "op": "-",
+                     "args": [
+                      {
+                       "op": "index",
+                       "args": [
+                        "aR",
+                        "k"
+                       ]
+                      },
+                      {
+                       "op": "index",
+                       "args": [
+                        "aL",
+                        "k"
+                       ]
+                      }
+                     ]
+                    },
+                    2
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "op": "max",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "a6",
+                    "k"
+                   ]
+                  },
+                  -1e+300
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "/",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "a6",
+                "k"
+               ]
+              },
+              12.0
+             ]
+            }
+           ]
+          },
+          0.0
+         ]
+        }
+       ]
+      },
+      {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "and",
+         "args": [
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aR",
+              "k"
+             ]
+            }
+           ]
+          },
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "q",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aL",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        0.0,
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": ">",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "aR",
+              "k"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aL",
+              "k"
+             ]
+            }
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            3.0,
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "aL",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            3.0,
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "aR",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "a6",
+        "k"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_boundary_aL": {
+   "description": "The kmppm lmt = 0 left-edge constraint applied at the boundary pairs k = 1, 2 and k = 31, 32, with the interior limiter result (mid) passed through: a4_2(k) = q(k) when dc(k) = 0; else when a6*da1 < -da1^2 (a4_4(k) = 3*(a4_2(k) - q(k)), a4_3(k) = a4_2(k) - a4_4(k) moves the right edge) the left edge is unchanged; when a6*da1 > da1^2 (a4_4(k) = 3*(a4_3(k) - q(k)) moves the left edge) a4_2(k) = a4_3(k) - a4_4(k) = 3*q(k) - 2*a4_3(k); da1 = a4_3(k) - a4_2(k) (kmppm, the lmt = 0 branch).",
+   "params": [
+    "q",
+    "dc",
+    "aL_pre",
+    "aR_pre",
+    "a6_pre",
+    "mid"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "dc",
+     "aL_pre",
+     "aR_pre",
+     "a6_pre",
+     "mid"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "ifelse",
+     "args": [
+      {
+       "op": "or",
+       "args": [
+        {
+         "op": "<=",
+         "args": [
+          "k",
+          2
+         ]
+        },
+        {
+         "op": ">=",
+         "args": [
+          "k",
+          31
+         ]
+        }
+       ]
+      },
+      {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "==",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "dc",
+            "k"
+           ]
+          },
+          0.0
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "q",
+          "k"
+         ]
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "a6_pre",
+                "k"
+               ]
+              },
+              {
+               "op": "-",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "aR_pre",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "aL_pre",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "^",
+               "args": [
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "aR_pre",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "aL_pre",
+                    "k"
+                   ]
+                  }
+                 ]
+                },
+                2
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "aL_pre",
+            "k"
+           ]
+          },
+          {
+           "op": "ifelse",
+           "args": [
+            {
+             "op": ">",
+             "args": [
+              {
+               "op": "*",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "a6_pre",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "aR_pre",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "aL_pre",
+                    "k"
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "^",
+               "args": [
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "aR_pre",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "aL_pre",
+                    "k"
+                   ]
+                  }
+                 ]
+                },
+                2
+               ]
+              }
+             ]
+            },
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "*",
+               "args": [
+                3.0,
+                {
+                 "op": "index",
+                 "args": [
+                  "q",
+                  "k"
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "*",
+               "args": [
+                2.0,
+                {
+                 "op": "index",
+                 "args": [
+                  "aR_pre",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "aL_pre",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "mid",
+        "k"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_boundary_aR": {
+   "description": "The kmppm lmt = 0 right-edge constraint at the boundary pairs k = 1, 2 and k = 31, 32, with the interior limiter result (mid) passed through: a4_3(k) = q(k) when dc(k) = 0; else a4_3(k) = a4_2(k) - a4_4(k) = 3*q(k) - 2*a4_2(k) when a6*da1 < -da1^2, unchanged when a6*da1 > da1^2 (the a4_4(k) = 3*(a4_3(k) - q(k)) branch moves a4_2 only); da1 = a4_3(k) - a4_2(k) (kmppm, the lmt = 0 branch).",
+   "params": [
+    "q",
+    "dc",
+    "aL_pre",
+    "aR_pre",
+    "a6_pre",
+    "mid"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "dc",
+     "aL_pre",
+     "aR_pre",
+     "a6_pre",
+     "mid"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "ifelse",
+     "args": [
+      {
+       "op": "or",
+       "args": [
+        {
+         "op": "<=",
+         "args": [
+          "k",
+          2
+         ]
+        },
+        {
+         "op": ">=",
+         "args": [
+          "k",
+          31
+         ]
+        }
+       ]
+      },
+      {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "==",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "dc",
+            "k"
+           ]
+          },
+          0.0
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "q",
+          "k"
+         ]
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "a6_pre",
+                "k"
+               ]
+              },
+              {
+               "op": "-",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "aR_pre",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "aL_pre",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "^",
+               "args": [
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "aR_pre",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "aL_pre",
+                    "k"
+                   ]
+                  }
+                 ]
+                },
+                2
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "-",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              3.0,
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              }
+             ]
+            },
+            {
+             "op": "*",
+             "args": [
+              2.0,
+              {
+               "op": "index",
+               "args": [
+                "aL_pre",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "aR_pre",
+            "k"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "mid",
+        "k"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "cam_fv_ppm_boundary_a6": {
+   "description": "The kmppm lmt = 0 curvature at the boundary pairs k = 1, 2 and k = 31, 32, with the interior A6 (mid) passed through: a4_4(k) = 0 when dc(k) = 0; a4_4(k) = 3*(a4_2(k) - q(k)) when a6*da1 < -da1^2; a4_4(k) = 3*(a4_3(k) - q(k)) when a6*da1 > da1^2; else unchanged (kmppm, the lmt = 0 branch; the interior A6 of the pt/u/v remaps is recomputed from the limited edges, a4_4(k) = 3*(2*q(k) - a4_2(k) - a4_3(k))).",
+   "params": [
+    "q",
+    "dc",
+    "aL_pre",
+    "aR_pre",
+    "a6_pre",
+    "mid"
+   ],
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "k"
+    ],
+    "args": [
+     "q",
+     "dc",
+     "aL_pre",
+     "aR_pre",
+     "a6_pre",
+     "mid"
+    ],
+    "ranges": {
+     "k": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "ifelse",
+     "args": [
+      {
+       "op": "or",
+       "args": [
+        {
+         "op": "<=",
+         "args": [
+          "k",
+          2
+         ]
+        },
+        {
+         "op": ">=",
+         "args": [
+          "k",
+          31
+         ]
+        }
+       ]
+      },
+      {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "==",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "dc",
+            "k"
+           ]
+          },
+          0.0
+         ]
+        },
+        0.0,
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "a6_pre",
+                "k"
+               ]
+              },
+              {
+               "op": "-",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "aR_pre",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "aL_pre",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "^",
+               "args": [
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "aR_pre",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "aL_pre",
+                    "k"
+                   ]
+                  }
+                 ]
+                },
+                2
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            3.0,
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "aL_pre",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "q",
+                "k"
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "ifelse",
+           "args": [
+            {
+             "op": ">",
+             "args": [
+              {
+               "op": "*",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "a6_pre",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "aR_pre",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "aL_pre",
+                    "k"
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "^",
+               "args": [
+                {
+                 "op": "-",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "aR_pre",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "aL_pre",
+                    "k"
+                   ]
+                  }
+                 ]
+                },
+                2
+               ]
+              }
+             ]
+            },
+            {
+             "op": "*",
+             "args": [
+              3.0,
+              {
+               "op": "-",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "aR_pre",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "q",
+                  "k"
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "a6_pre",
+              "k"
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "mid",
+        "k"
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+}
