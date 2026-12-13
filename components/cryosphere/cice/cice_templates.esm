@@ -4268,52 +4268,26 @@
    }
   },
   "ice_conductivity_mush": {
-   "description": "Mush heat conductivity (heat_conductivity, icepack_mushy_physics.F90:476-494): km = phi*(kb - ki) + ki with the liquid fraction phi = icepack_mushy_liquid_fraction(zTin, zSin) (F90:490-492), ki = 2.3 W/m/K the fresh-ice conductivity and kb = 0.5375 W/m/K the brine conductivity (F90:62-63). This is the ktherm = 2 law used by the mushy thermodynamics; the ktherm = 1 MU71/bubbly laws remain the ice_conductivity_mu71/ice_conductivity_bubbly templates.",
+   "description": "Mush heat conductivity (heat_conductivity, icepack_mushy_physics.F90:476-494): km = mush_conductivity_from_phi(phi) with the liquid fraction phi = icepack_mushy_liquid_fraction(zTin, zSin) (F90:490-492). This is the ktherm = 2 law used by the mushy thermodynamics; the ktherm = 1 MU71/bubbly laws remain the ice_conductivity_mu71/ice_conductivity_bubbly templates.",
    "params": [
     "T",
     "S"
    ],
    "body": {
-    "op": "+",
-    "args": [
-     {
-      "op": "*",
-      "args": [
-       {
-        "op": "apply_expression_template",
-        "args": [],
-        "name": "icepack_mushy_liquid_fraction",
-        "bindings": {
-         "T": "T",
-         "S": "S"
-        }
-       },
-       {
-        "op": "-",
-        "args": [
-         {
-          "op": "const",
-          "args": [],
-          "value": 0.5375,
-          "units": "W/m/K"
-         },
-         {
-          "op": "const",
-          "args": [],
-          "value": 2.3,
-          "units": "W/m/K"
-         }
-        ]
-       }
-      ]
-     },
-     {
-      "op": "const",
+    "op": "apply_expression_template",
+    "args": [],
+    "name": "mush_conductivity_from_phi",
+    "bindings": {
+     "phi": {
+      "op": "apply_expression_template",
       "args": [],
-      "value": 2.3,
-      "units": "W/m/K"
+      "name": "icepack_mushy_liquid_fraction",
+      "bindings": {
+       "T": "T",
+       "S": "S"
+      }
      }
-    ]
+    }
    }
   },
   "dEdd_snow_fraction": {
@@ -5736,7 +5710,7 @@
    }
   },
   "meltpond_sealvl_dvn": {
-   "description": "Change in the sea-level melt-pond volume of a category, 'hlid' pond option (compute_ponds_sealvl, icepack_meltpond_sealvl.F90:50-265): dvpondn = (meltt*rhoi + melts*rhos + frain*dt)/rhofresh (F90:157, the use_smliq_pnd = false branch) corrected by the refrozen-lid change dvpondn = dvpondn - dhlid*apnd*rhoi/rhofresh (F90:195). Under frzpnd = 'hlid' the lid starts at the existing lid thickness hlid = ipnd (F90:171): freeze-up (dvpondn = 0) grows the lid with the Stefan law bdt = -2*Ts*kice*dt/(rhoi*Lfresh) for Ts = Tair - Tffresh < 0, dhlid = 0.5*sqrt(bdt) over open water replaced by 0.5*bdt/hlid for extant ice (F90:176-178), capped by min(dhlid, hpnd*rhofresh/rhoi) (F90:179); melting (dvpondn != 0) shrinks the lid with dhlid = max(fsurfn*dt/(rhoi*Lfresh), 0) then dhlid = -min(dhlid, hlid) (F90:185-187). kice = 2.03 (icepack_parameters.F90:88), rhoi = 917, rhos = 330, rhofresh = 1000, Lfresh = 333700 (the nuopc-cap value, ice_comp_nuopc.F90:415-450; bugs.md #11), Tffresh = 273.15 (F90:62, 61, 66, 74, 82). The melt-branch ffrac computation (F90:188-193) does not feed dvpondn and the hypsometry/freeboard continuation with the tracer update apnd/hpnd/ipnd = hlid (F90:205-262) is done by the caller, so both are documented but not part of this template; following the meltpond_cesm_dvn convention, meltt/melts are supplied as continuous rates and the output is the per-step change (diagnostic, not pinned by the stage-2 tests).",
+   "description": "Change in the sea-level melt-pond volume of a category, 'hlid' pond option (compute_ponds_sealvl, icepack_meltpond_sealvl.F90:50-265): dvpondn = (meltt*rhoi + melts*rhos + frain*dt)/rhofresh (F90:157, the use_smliq_pnd = false branch) corrected by the refrozen-lid change dvpondn = dvpondn - dhlid*apnd*rhoi/rhofresh (F90:195). Under frzpnd = 'hlid' the lid starts at the existing lid thickness hlid = ipnd (F90:171): freeze-up (dvpondn == 0, the F90:211 test, written here as the ==(dvpondn_melt, 0.0) condition; the m9 merge had degraded it to +(dvpondn_melt, 0.0), which selects the freeze branch for nonzero dvpondn_melt and inverted the branches) grows the lid with the Stefan law bdt = -2*Ts*kice*dt/(rhoi*Lfresh) for Ts = Tair - Tffresh < 0, dhlid = 0.5*sqrt(bdt) over open water replaced by 0.5*bdt/hlid for extant ice (F90:176-178), capped by min(dhlid, hpnd*rhofresh/rhoi) (F90:179); melting (dvpondn != 0) shrinks the lid with dhlid = max(fsurfn*dt/(rhoi*Lfresh), 0) then dhlid = -min(dhlid, hlid) (F90:185-187). kice = 2.03 (icepack_parameters.F90:88), rhoi = 917, rhos = 330, rhofresh = 1000, Lfresh = 333700 (the nuopc-cap value, ice_comp_nuopc.F90:415-450; bugs.md #11), Tffresh = 273.15 (F90:62, 61, 66, 74, 82). The melt-branch ffrac computation (F90:188-193) does not feed dvpondn and the hypsometry/freeboard continuation with the tracer update apnd/hpnd/ipnd = hlid (F90:205-262) is done by the caller, so both are documented but not part of this template; following the meltpond_cesm_dvn convention, meltt/melts are supplied as continuous rates in the Fortran positive-at-melt sign and the output is the per-step change (pinned against cice_meltpond.csv by stage2/cice_meltpond_dvn.esm).",
    "params": [
     "meltt",
     "melts",
@@ -5788,67 +5762,51 @@
         "op": "-",
         "args": [
          {
-          "op": "+",
+          "op": "/",
           "args": [
            {
-            "op": "/",
+            "op": "+",
             "args": [
              {
-              "op": "+",
+              "op": "*",
               "args": [
+               "meltt",
                {
-                "op": "*",
-                "args": [
-                 "meltt",
-                 {
-                  "op": "const",
-                  "args": [],
-                  "value": 917.0,
-                  "units": "kg/m^3"
-                 },
-                 "dt"
-                ]
+                "op": "const",
+                "args": [],
+                "value": 917.0,
+                "units": "kg/m^3"
                },
-               {
-                "op": "*",
-                "args": [
-                 "melts",
-                 {
-                  "op": "const",
-                  "args": [],
-                  "value": 330.0,
-                  "units": "kg/m^3"
-                 },
-                 "dt"
-                ]
-               }
+               "dt"
               ]
              },
              {
-              "op": "const",
-              "args": [],
-              "value": 1000.0,
-              "units": "kg/m^3"
-             }
-            ]
-           },
-           {
-            "op": "/",
-            "args": [
+              "op": "*",
+              "args": [
+               "melts",
+               {
+                "op": "const",
+                "args": [],
+                "value": 330.0,
+                "units": "kg/m^3"
+               },
+               "dt"
+              ]
+             },
              {
               "op": "*",
               "args": [
                "frain",
                "dt"
               ]
-             },
-             {
-              "op": "const",
-              "args": [],
-              "value": 1000.0,
-              "units": "kg/m^3"
              }
             ]
+           },
+           {
+            "op": "const",
+            "args": [],
+            "value": 1000.0,
+            "units": "kg/m^3"
            }
           ]
          },
@@ -5859,70 +5817,54 @@
             "op": "ifelse",
             "args": [
              {
-              "op": "+",
+              "op": "==",
               "args": [
                {
-                "op": "+",
+                "op": "/",
                 "args": [
                  {
-                  "op": "/",
+                  "op": "+",
                   "args": [
                    {
-                    "op": "+",
+                    "op": "*",
                     "args": [
+                     "meltt",
                      {
-                      "op": "*",
-                      "args": [
-                       "meltt",
-                       {
-                        "op": "const",
-                        "args": [],
-                        "value": 917.0,
-                        "units": "kg/m^3"
-                       },
-                       "dt"
-                      ]
+                      "op": "const",
+                      "args": [],
+                      "value": 917.0,
+                      "units": "kg/m^3"
                      },
-                     {
-                      "op": "*",
-                      "args": [
-                       "melts",
-                       {
-                        "op": "const",
-                        "args": [],
-                        "value": 330.0,
-                        "units": "kg/m^3"
-                       },
-                       "dt"
-                      ]
-                     }
+                     "dt"
                     ]
                    },
                    {
-                    "op": "const",
-                    "args": [],
-                    "value": 1000.0,
-                    "units": "kg/m^3"
-                   }
-                  ]
-                 },
-                 {
-                  "op": "/",
-                  "args": [
+                    "op": "*",
+                    "args": [
+                     "melts",
+                     {
+                      "op": "const",
+                      "args": [],
+                      "value": 330.0,
+                      "units": "kg/m^3"
+                     },
+                     "dt"
+                    ]
+                   },
                    {
                     "op": "*",
                     "args": [
                      "frain",
                      "dt"
                     ]
-                   },
-                   {
-                    "op": "const",
-                    "args": [],
-                    "value": 1000.0,
-                    "units": "kg/m^3"
                    }
                   ]
+                 },
+                 {
+                  "op": "const",
+                  "args": [],
+                  "value": 1000.0,
+                  "units": "kg/m^3"
                  }
                 ]
                },
@@ -6215,7 +6157,7 @@
    }
   },
   "tracer_flux_divergence": {
-   "description": "Conservative flux-form divergence rewrite target of the horizontal advection of a per-category tracer product c = mass·tracer on the T cells: div(c·u) = D(c·u, x) + D(c·v, y), the continuous flux form the incremental-remapping scheme replaces with the departure-cell integrals of the Fortran. The expression is lowered at each application site by the EarthSciDiscretizations CICE B-grid rule transport_flux_divergence (grids/cice_bgrid/rules/transport_flux_divergence.esm, pinned commit 11fe246) to the conservative cell flux divergence of the mass update mm = mm - w1*tarear with w1 = mflxe(i,j) - mflxe(i-1,j) + mflxn(i,j) - mflxn(i,j-1) (ice_transport_remap.F90:3586-3590) and the centered edge reconstruction of edgearea_e/n (F90:658-666): the rule's face average (uS+uN)/2·(cL+cR)/2·HTE per east edge and (vW+vE)/2·(cS+cN)/2·HTN per north edge, divided by tarea. The transport model applies the template once per transported product field (the area tracer aicen·Tsfcn, the volume tracers vicen·qicen_k, and the snow-volume tracers vsnon·qsnon_k, ice_transport_driver.F90:1574-1591) so the discretization is shared by reference and never copied.",
+   "description": "Conservative flux-form divergence rewrite target of the horizontal advection of a per-category tracer product c = mass\u00b7tracer on the T cells: div(c\u00b7u) = D(c\u00b7u, x) + D(c\u00b7v, y), the continuous flux form the incremental-remapping scheme replaces with the departure-cell integrals of the Fortran. The expression is lowered at each application site by the EarthSciDiscretizations CICE B-grid rule transport_flux_divergence (grids/cice_bgrid/rules/transport_flux_divergence.esm, pinned commit 11fe246) to the conservative cell flux divergence of the mass update mm = mm - w1*tarear with w1 = mflxe(i,j) - mflxe(i-1,j) + mflxn(i,j) - mflxn(i,j-1) (ice_transport_remap.F90:3586-3590) and the centered edge reconstruction of edgearea_e/n (F90:658-666): the rule's face average (uS+uN)/2\u00b7(cL+cR)/2\u00b7HTE per east edge and (vW+vE)/2\u00b7(cS+cN)/2\u00b7HTN per north edge, divided by tarea. The transport model applies the template once per transported product field (the area tracer aicen\u00b7Tsfcn and the layered enthalpy products vicen\u00b7qicen/vsnon\u00b7qsnon \u2014 the 4-D vqicen/vsqsnon of the cice-transport-esd transport, advected per ice/snow layer, ice_transport_driver.F90:1574-1591) so the discretization is shared by reference and never copied.",
    "params": [
     "c",
     "u",
@@ -7673,6 +7615,1640 @@
         ]
        },
        1
+      ]
+     }
+    ]
+   }
+  },
+  "itd_fit_hL": {
+   "description": "Linear-ITD fit lower support after the central-third shift (fit_line, icepack_therm_itd.F90:838-860): hL = 3*hice - 2*hbR when hice > (hbL + 2*hbR)/3 else hbL, zero when the fit guard fails (aicen <= puny or hbR - hbL <= puny).",
+   "params": [
+    "aicen",
+    "hice",
+    "hbL",
+    "hbR"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "and",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "aicen",
+         1e-11
+        ]
+       },
+       {
+        "op": ">",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           "hbR",
+           "hbL"
+          ]
+         },
+         1e-11
+        ]
+       }
+      ]
+     },
+     {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "hice",
+         {
+          "op": "*",
+          "args": [
+           0.3333333333333333,
+           {
+            "op": "+",
+            "args": [
+             "hbL",
+             {
+              "op": "*",
+              "args": [
+               2.0,
+               "hbR"
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           3.0,
+           "hice"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           2.0,
+           "hbR"
+          ]
+         }
+        ]
+       },
+       "hbL"
+      ]
+     },
+     0.0
+    ]
+   }
+  },
+  "itd_fit_hR": {
+   "description": "Linear-ITD fit upper support after the central-third shift (fit_line, icepack_therm_itd.F90:838-860): hR = 3*hice - 2*hbL when hice < (2*hbL + hbR)/3 else hbR, zero when the fit guard fails.",
+   "params": [
+    "aicen",
+    "hice",
+    "hbL",
+    "hbR"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "and",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "aicen",
+         1e-11
+        ]
+       },
+       {
+        "op": ">",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           "hbR",
+           "hbL"
+          ]
+         },
+         1e-11
+        ]
+       }
+      ]
+     },
+     {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<",
+        "args": [
+         "hice",
+         {
+          "op": "*",
+          "args": [
+           0.3333333333333333,
+           {
+            "op": "+",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               2.0,
+               "hbL"
+              ]
+             },
+             "hbR"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           3.0,
+           "hice"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           2.0,
+           "hbL"
+          ]
+         }
+        ]
+       },
+       "hbR"
+      ]
+     },
+     0.0
+    ]
+   }
+  },
+  "itd_fit_g0": {
+   "description": "Linear-ITD fit intercept g0 = wk1*(2/3 - wk2) with dhr = 1/(hR - hL), wk1 = 6*aicen*dhr, wk2 = (hice - hL)*dhr, the hL/hR supports from the central-third shift (fit_line, icepack_therm_itd.F90:860-864); zero when the fit guard fails.",
+   "params": [
+    "aicen",
+    "hice",
+    "hbL",
+    "hbR"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "and",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "aicen",
+         1e-11
+        ]
+       },
+       {
+        "op": ">",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           "hbR",
+           "hbL"
+          ]
+         },
+         1e-11
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           6.0,
+           "aicen"
+          ]
+         },
+         {
+          "op": "/",
+          "args": [
+           1.0,
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "itd_fit_hR",
+              "bindings": {
+               "aicen": "aicen",
+               "hice": "hice",
+               "hbL": "hbL",
+               "hbR": "hbR"
+              }
+             },
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "itd_fit_hL",
+              "bindings": {
+               "aicen": "aicen",
+               "hice": "hice",
+               "hbL": "hbL",
+               "hbR": "hbR"
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         0.6666666666666666,
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             "hice",
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "itd_fit_hL",
+              "bindings": {
+               "aicen": "aicen",
+               "hice": "hice",
+               "hbL": "hbL",
+               "hbR": "hbR"
+              }
+             }
+            ]
+           },
+           {
+            "op": "/",
+            "args": [
+             1.0,
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "itd_fit_hR",
+                "bindings": {
+                 "aicen": "aicen",
+                 "hice": "hice",
+                 "hbL": "hbL",
+                 "hbR": "hbR"
+                }
+               },
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "itd_fit_hL",
+                "bindings": {
+                 "aicen": "aicen",
+                 "hice": "hice",
+                 "hbL": "hbL",
+                 "hbR": "hbR"
+                }
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     0.0
+    ]
+   }
+  },
+  "itd_fit_g1": {
+   "description": "Linear-ITD fit slope g1 = 2*dhr*wk1*(wk2 - 0.5) with dhr = 1/(hR - hL), wk1 = 6*aicen*dhr, wk2 = (hice - hL)*dhr (fit_line, icepack_therm_itd.F90:865); zero when the fit guard fails.",
+   "params": [
+    "aicen",
+    "hice",
+    "hbL",
+    "hbR"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "and",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "aicen",
+         1e-11
+        ]
+       },
+       {
+        "op": ">",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           "hbR",
+           "hbL"
+          ]
+         },
+         1e-11
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           2.0,
+           {
+            "op": "/",
+            "args": [
+             1.0,
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "itd_fit_hR",
+                "bindings": {
+                 "aicen": "aicen",
+                 "hice": "hice",
+                 "hbL": "hbL",
+                 "hbR": "hbR"
+                }
+               },
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "itd_fit_hL",
+                "bindings": {
+                 "aicen": "aicen",
+                 "hice": "hice",
+                 "hbL": "hbL",
+                 "hbR": "hbR"
+                }
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             6.0,
+             "aicen"
+            ]
+           },
+           {
+            "op": "/",
+            "args": [
+             1.0,
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "itd_fit_hR",
+                "bindings": {
+                 "aicen": "aicen",
+                 "hice": "hice",
+                 "hbL": "hbL",
+                 "hbR": "hbR"
+                }
+               },
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "itd_fit_hL",
+                "bindings": {
+                 "aicen": "aicen",
+                 "hice": "hice",
+                 "hbL": "hbL",
+                 "hbR": "hbR"
+                }
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             "hice",
+             {
+              "op": "apply_expression_template",
+              "args": [],
+              "name": "itd_fit_hL",
+              "bindings": {
+               "aicen": "aicen",
+               "hice": "hice",
+               "hbL": "hbL",
+               "hbR": "hbR"
+              }
+             }
+            ]
+           },
+           {
+            "op": "/",
+            "args": [
+             1.0,
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "itd_fit_hR",
+                "bindings": {
+                 "aicen": "aicen",
+                 "hice": "hice",
+                 "hbL": "hbL",
+                 "hbR": "hbR"
+                }
+               },
+               {
+                "op": "apply_expression_template",
+                "args": [],
+                "name": "itd_fit_hL",
+                "bindings": {
+                 "aicen": "aicen",
+                 "hice": "hice",
+                 "hbL": "hbL",
+                 "hbR": "hbR"
+                }
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         0.5
+        ]
+       }
+      ]
+     },
+     0.0
+    ]
+   }
+  },
+  "linear_itd_area_integral": {
+   "description": "Closed form of the area integral of the linear ITD fit g(h) = g0 + g1*(h - hL) over the h support [a, b]: g1*((b-hL)^2 - (a-hL)^2)/2 + g0*(b-a) (matches the Fortran's eta-space daice = g1*x2 + g0*x1 with x1 = etamax - etamin, x2 = (etamax^2 - etamin^2)/2, linear_itd, icepack_therm_itd.F90:588-596).",
+   "match": {
+    "op": "integral",
+    "args": [
+     {
+      "op": "+",
+      "args": [
+       "g0",
+       {
+        "op": "*",
+        "args": [
+         "g1",
+         {
+          "op": "-",
+          "args": [
+           "h",
+           "hL"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "var": "h",
+    "lower": "a",
+    "upper": "b"
+   },
+   "params": [
+    "g0",
+    "g1",
+    "hL",
+    "a",
+    "b"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "g1",
+       {
+        "op": "/",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "^",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "b",
+               "hL"
+              ]
+             },
+             2
+            ]
+           },
+           {
+            "op": "^",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "a",
+               "hL"
+              ]
+             },
+             2
+            ]
+           }
+          ]
+         },
+         2.0
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "g0",
+       {
+        "op": "-",
+        "args": [
+         "b",
+         "a"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "linear_itd_volume_integral": {
+   "description": "Closed form of the volume integral of the linear ITD fit g(h) = g0 + g1*(h - hL) over the h support [a, b]: g1*((b-hL)^3 - (a-hL)^3)/3 + g0*((b-hL)^2 - (a-hL)^2)/2 + [g1*((b-hL)^2 - (a-hL)^2)/2 + g0*(b-a)]*hL (matches the Fortran's eta-space dvice = g1*x3 + g0*x2 + daice*hL with x3 = (etamax^3 - etamin^3)/3, linear_itd, icepack_therm_itd.F90:588-597).",
+   "match": {
+    "op": "integral",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "h",
+       {
+        "op": "+",
+        "args": [
+         "g0",
+         {
+          "op": "*",
+          "args": [
+           "g1",
+           {
+            "op": "-",
+            "args": [
+             "h",
+             "hL"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "var": "h",
+    "lower": "a",
+    "upper": "b"
+   },
+   "params": [
+    "g0",
+    "g1",
+    "hL",
+    "a",
+    "b"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "g1",
+         {
+          "op": "/",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "^",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "b",
+                 "hL"
+                ]
+               },
+               3
+              ]
+             },
+             {
+              "op": "^",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "a",
+                 "hL"
+                ]
+               },
+               3
+              ]
+             }
+            ]
+           },
+           3.0
+          ]
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "g0",
+         {
+          "op": "/",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "^",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "b",
+                 "hL"
+                ]
+               },
+               2
+              ]
+             },
+             {
+              "op": "^",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "a",
+                 "hL"
+                ]
+               },
+               2
+              ]
+             }
+            ]
+           },
+           2.0
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "g1",
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "^",
+                "args": [
+                 {
+                  "op": "-",
+                  "args": [
+                   "b",
+                   "hL"
+                  ]
+                 },
+                 2
+                ]
+               },
+               {
+                "op": "^",
+                "args": [
+                 {
+                  "op": "-",
+                  "args": [
+                   "a",
+                   "hL"
+                  ]
+                 },
+                 2
+                ]
+               }
+              ]
+             },
+             2.0
+            ]
+           }
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "g0",
+           {
+            "op": "-",
+            "args": [
+             "b",
+             "a"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "hL"
+      ]
+     }
+    ]
+   }
+  },
+  "ridge_exp_area_integral": {
+   "description": "Closed form of the area integral of the exponential ridge ITD g(h) = exp(-(h - hi1)/hexp)/hexp over an interior category [hL, hR]: exp(-min((hL - hi1)/hexp, 100)) - exp(-min((hR - hi1)/hexp, 100)) (matches the Fortran's farea = expL - expR with expL/expR = exp(-min((hL/hR - hi1)/hexp, exp_argmax)), the nr < ncat branch of ridge_shift, icepack_mechred.F90:1609-1621, with exp_argmax = 100, F90:70).",
+   "match": {
+    "op": "integral",
+    "args": [
+     {
+      "op": "/",
+      "args": [
+       {
+        "op": "exp",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "h",
+               "hi1"
+              ]
+             },
+             "hexp"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "hexp"
+      ]
+     }
+    ],
+    "var": "h",
+    "lower": "hL",
+    "upper": "hR"
+   },
+   "params": [
+    "hi1",
+    "hexp",
+    "hL",
+    "hR"
+   ],
+   "body": {
+    "op": "-",
+    "args": [
+     {
+      "op": "exp",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "min",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "hL",
+               "hi1"
+              ]
+             },
+             "hexp"
+            ]
+           },
+           100.0
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "exp",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "min",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "hR",
+               "hi1"
+              ]
+             },
+             "hexp"
+            ]
+           },
+           100.0
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "ridge_exp_area_integral_tail": {
+   "priority": 1,
+   "description": "Closed form of the area integral of the exponential ridge ITD over the top category [hL, h_inf]: exp(-min((hL - hi1)/hexp, 100)) (matches the Fortran's farea = expL for nr = ncat, ridge_shift, icepack_mechred.F90:1627-1632; the upper bound of the top category is the model's h_inf symbol).",
+   "match": {
+    "op": "integral",
+    "args": [
+     {
+      "op": "/",
+      "args": [
+       {
+        "op": "exp",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "h",
+               "hi1"
+              ]
+             },
+             "hexp"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "hexp"
+      ]
+     }
+    ],
+    "var": "h",
+    "lower": "hL",
+    "upper": "h_inf"
+   },
+   "params": [
+    "hi1",
+    "hexp",
+    "hL"
+   ],
+   "body": {
+    "op": "exp",
+    "args": [
+     {
+      "op": "-",
+      "args": [
+       {
+        "op": "min",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             "hL",
+             "hi1"
+            ]
+           },
+           "hexp"
+          ]
+         },
+         100.0
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "ridge_exp_volume_integral": {
+   "description": "Closed form of the volume integral of the exponential ridge ITD over an interior category [hL, hR]: (hL + hexp)*exp(-min((hL - hi1)/hexp, 100)) - (hR + hexp)*exp(-min((hR - hi1)/hexp, 100)) (matches the Fortran's fvol numerator for nr < ncat, ridge_shift, icepack_mechred.F90:1620-1621; the model divides by (hi1 + hexp) to form fvol).",
+   "match": {
+    "op": "integral",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "h",
+       {
+        "op": "/",
+        "args": [
+         {
+          "op": "exp",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "/",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "h",
+                 "hi1"
+                ]
+               },
+               "hexp"
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         "hexp"
+        ]
+       }
+      ]
+     }
+    ],
+    "var": "h",
+    "lower": "hL",
+    "upper": "hR"
+   },
+   "params": [
+    "hi1",
+    "hexp",
+    "hL",
+    "hR"
+   ],
+   "body": {
+    "op": "-",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         "hL",
+         "hexp"
+        ]
+       },
+       {
+        "op": "exp",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "min",
+            "args": [
+             {
+              "op": "/",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "hL",
+                 "hi1"
+                ]
+               },
+               "hexp"
+              ]
+             },
+             100.0
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         "hR",
+         "hexp"
+        ]
+       },
+       {
+        "op": "exp",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "min",
+            "args": [
+             {
+              "op": "/",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "hR",
+                 "hi1"
+                ]
+               },
+               "hexp"
+              ]
+             },
+             100.0
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "ridge_exp_volume_integral_tail": {
+   "priority": 1,
+   "description": "Closed form of the volume integral of the exponential ridge ITD over the top category [hL, h_inf]: (hL + hexp)*exp(-min((hL - hi1)/hexp, 100)) (matches the Fortran's fvol numerator for nr = ncat, ridge_shift, icepack_mechred.F90:1633; the model divides by (hi1 + hexp) to form fvol).",
+   "match": {
+    "op": "integral",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "h",
+       {
+        "op": "/",
+        "args": [
+         {
+          "op": "exp",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "/",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "h",
+                 "hi1"
+                ]
+               },
+               "hexp"
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         "hexp"
+        ]
+       }
+      ]
+     }
+    ],
+    "var": "h",
+    "lower": "hL",
+    "upper": "h_inf"
+   },
+   "params": [
+    "hi1",
+    "hexp",
+    "hL"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     {
+      "op": "+",
+      "args": [
+       "hL",
+       "hexp"
+      ]
+     },
+     {
+      "op": "exp",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "min",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "hL",
+               "hi1"
+              ]
+             },
+             "hexp"
+            ]
+           },
+           100.0
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "meltpond_sealvl_pndasp": {
+   "description": "Pond aspect ratio of the sea-level hypsometric curve (calc_pndasp, icepack_meltpond_sealvl.F90:678-693, called by pond_hypsometry F90:602 and pond_height F90:651): pndasp = hin*(rhow - rhosi)/(rhofresh*apnd_sl^2 - 2*rhow*apnd_sl + rhow), the constant-slope approximation to the freeboard-based hypsometry, written with the named parameters of the Fortran (rhow = 1026, rhosi = 940, rhofresh = 1000 kg/m3, icepack_parameters.F90:65, 64, 66; apnd_sl = 0.27, F90:359) rather than the folded constants; the folded denominator rhofresh*apnd_sl^2 - 2*rhow*apnd_sl + rhow = 72.9 - 554.04 + 1026 = 544.86 kg/m3 is dump-verified (cice_meltpond.csv pndasp = hi*86/544.86 on every traced row; an earlier fold of 1000*0.0729 + 544.86 = 617.76 double-counted the apnd_sl^2 term and is corrected here).",
+   "params": [
+    "hin",
+    "rhow",
+    "rhosi",
+    "rhofresh",
+    "apnd_sl"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "hin",
+       {
+        "op": "-",
+        "args": [
+         "rhow",
+         "rhosi"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "rhofresh",
+           {
+            "op": "^",
+            "args": [
+             "apnd_sl",
+             2
+            ]
+           }
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           2.0,
+           "rhow",
+           "apnd_sl"
+          ]
+         }
+        ]
+       },
+       "rhow"
+      ]
+     }
+    ]
+   }
+  },
+  "meltpond_sealvl_hyps_area": {
+   "description": "Pond area fraction of the sea-level hypsometric curve (pond_hypsometry, icepack_meltpond_sealvl.F90:585-617): apnd = sqrt(vp/pndasp) for vp = apnd*hpnd + dvpond above puny, with the full-category clamp apnd = 1 (ponds fill the entire category, F90:614-616) and the empty-pond branch apnd = 0 for vp <= puny (F90:599-600). The Fortran's unclamped sqrt feeds the apnd < 1 test that selects between the depth laws; writing the area as min(sqrt(vp/pndasp), 1) reproduces the assignment exactly (the clamp only fires where the Fortran would also set apnd = 1, and the depth template tests the same unclamped sqrt).",
+   "params": [
+    "vp",
+    "pndasp"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "<=",
+      "args": [
+       "vp",
+       {
+        "op": "const",
+        "args": [],
+        "value": 1e-11,
+        "units": "m"
+       }
+      ]
+     },
+     {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "1"
+     },
+     {
+      "op": "min",
+      "args": [
+       {
+        "op": "sqrt",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           "vp",
+           "pndasp"
+          ]
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "meltpond_sealvl_hyps_depth": {
+   "description": "Pond depth of the sea-level hypsometric curve (pond_hypsometry, icepack_meltpond_sealvl.F90:585-617): hpnd = apnd*pndasp for apnd = sqrt(vp/pndasp) < 1 (the constant-slope curve), hpnd = vp for the full-category case (volume conservation, F90:612-617), and 0 for vp <= puny (F90:599-600). The depth is selected on the unclamped sqrt as in the Fortran; the area template applies the same test through min().",
+   "params": [
+    "vp",
+    "pndasp"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "<=",
+      "args": [
+       "vp",
+       {
+        "op": "const",
+        "args": [],
+        "value": 1e-11,
+        "units": "m"
+       }
+      ]
+     },
+     {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "m"
+     },
+     {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<",
+        "args": [
+         {
+          "op": "sqrt",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             "vp",
+             "pndasp"
+            ]
+           }
+          ]
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 1.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "sqrt",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             "vp",
+             "pndasp"
+            ]
+           }
+          ]
+         },
+         "pndasp"
+        ]
+       },
+       "vp"
+      ]
+     }
+    ]
+   }
+  },
+  "meltpond_sealvl_freeboard_dh": {
+   "description": "Pond depth reduction enforcing nonnegative freeboard, pndfrbd = 'category' (compute_ponds_sealvl, icepack_meltpond_sealvl.F90:253-267): dhpond = min(((rhow-rhoi)*hi - rhos*hs)/(rhofresh*apnd) - hpnd, 0) on the apnd > puny rows of the 'category' branch (F90:257-260; the option hardwired for tr_pond_sealvl by icepack_tracers.F90:282-285), and dhpond = 0 on apnd <= puny rows (the c0 initialisation F90:253). The freeboard height hb = ((rhow-rhoi)*hi - rhos*hs)/rhofresh (F90:259); the trigger hb < hpnd*apnd is the volume-per-category-area test the December dump records. The 'floor' branch (F90:255-256) would subtract the depth hpnd without the apnd division. Written with the named parameters of the Fortran: rhoi = 917, rhos = 330, rhow = 1026, rhofresh = 1000 kg/m3 (icepack_parameters.F90:62, 61, 65, 66; rhoi = 917 is the same constant as the existing dEdd_rhoi template). The volume removed is dpnd_freebdn = -dhpond*apnd (F90:268), applied by the caller through the hypsometry templates.",
+   "params": [
+    "hi",
+    "hs",
+    "apnd",
+    "hpnd",
+    "rhow",
+    "rhoi",
+    "rhos",
+    "rhofresh"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": ">",
+      "args": [
+       "apnd",
+       {
+        "op": "const",
+        "args": [],
+        "value": 1e-11,
+        "units": "1"
+       }
+      ]
+     },
+     {
+      "op": "min",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           {
+            "op": "apply_expression_template",
+            "args": [],
+            "name": "meltpond_freeboard_height",
+            "bindings": {
+             "hi": "hi",
+             "hs": "hs",
+             "rhow": "rhow",
+             "rhoi": "rhoi",
+             "rhos": "rhos",
+             "rhofresh": "rhofresh"
+            }
+           },
+           "apnd"
+          ]
+         },
+         "hpnd"
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "m"
+       }
+      ]
+     },
+     {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "m"
+     }
+    ]
+   }
+  },
+  "meltpond_freeboard_height": {
+   "description": "Freeboard height of the ice surface above sea level hb = ((rhow-rhoi)*hi - rhos*hs)/rhofresh (compute_ponds_sealvl, icepack_meltpond_sealvl.F90:256, 259; the pndfrbd = 'category' branch F90:257-260 divides it by apnd and subtracts hpnd via the meltpond_sealvl_freeboard_dh template, and the model exposes it as the hb intermediate). The freeboard law is the 'category' option hardwired for tr_pond_sealvl (icepack_tracers.F90:282-285): the pond drains when the volume per category area hpnd*apnd falls below hb. Written with the named parameters of the Fortran: rhoi = 917, rhos = 330, rhow = 1026, rhofresh = 1000 kg/m3 (icepack_parameters.F90:62, 61, 65, 66; rhoi = 917 is the same constant as the existing dEdd_rhoi template).",
+   "params": [
+    "hi",
+    "hs",
+    "rhow",
+    "rhoi",
+    "rhos",
+    "rhofresh"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "-",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           "rhow",
+           "rhoi"
+          ]
+         },
+         "hi"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "rhos",
+         "hs"
+        ]
+       }
+      ]
+     },
+     "rhofresh"
+    ]
+   }
+  },
+  "mush_conductivity_from_phi": {
+   "description": "Mush heat conductivity from the liquid fraction (heat_conductivity, icepack_mushy_physics.F90:476-494, factored at a given phi): km = phi*(kb - ki) + ki with ki = 2.3 W/m/K the fresh-ice conductivity and kb = 0.5375 W/m/K the brine conductivity (F90:62-63). This is the form the frozen-phi two-stage solve uses: prep_picard computes phi once from the entry enthalpy (icepack_therm_mushy.F90:1055-1160) and conductivity_mush_array freezes km at the entry state (icepack_mushy_physics.F90:74-98), so the solve's interface conductances never change over the step; the ktherm = 2 thermodynamics uses this template for its kilyr law under frozen_phi_mode = 1 and ice_conductivity_mush (the same law with phi = icepack_mushy_liquid_fraction(T, S)) under frozen_phi_mode = 0.",
+   "params": [
+    "phi"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "phi",
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.5375,
+          "units": "W/m/K"
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 2.3,
+          "units": "W/m/K"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "const",
+      "args": [],
+      "value": 2.3,
+      "units": "W/m/K"
+     }
+    ]
+   }
+  },
+  "snow_tendency_dsnown": {
+   "description": "Per-category snow thickness tendency rate (the thickness_changes closures of icepack_therm_vertical.F90:1640-1674, rate form): dsnown = fsnow/rhos - meltsn + evapsn/rhos with rhos = 330 kg/m3 (icepack_parameters.F90:89). The Fortran accumulates the closures per step: the new snowfall hsn_new = fsnow*dt/rhos (F90:1666) and the snow layer changes dzs(k) = -meltsn - evapsn/rhos per step (the condensation/sublimation closure of F90:1406-1408, the top-melt closure of F90:1552-1560, and the bottom-melt closure of F90:1636-1647, summed into dsnow = sum_k(dzs(k) - hslyr) + hsn_new at F90:1696-1699; the evapsn of F90:1408/1546 is accumulated in kg/m2 and divided by dt at F90:1925), so in rate form the law is dsnown = fsnow/rhos - meltsn + evapsn/rhos with meltsn the Fortran positive-at-melt snow melt (the model-signed meltsn, negative at melt, is flipped by the caller binding -meltsn; see the thermodynamics dsnown law). The template consumes the continuous rates (fsnow/evapsn in kg/m2/s, meltsn in m/s) and is pinned by the DsnownLaw model of stage2/cice_thermodynamics.esm against the per-category cice_thermo_snow.csv dump (run 12835504; the dump's per-step meltsn/dsnown divided by dt).",
+   "params": [
+    "fsnow",
+    "meltsn",
+    "evapsn"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "/",
+      "args": [
+       "fsnow",
+       {
+        "op": "const",
+        "args": [],
+        "value": 330.0,
+        "units": "kg/m^3"
+       }
+      ]
+     },
+     {
+      "op": "-",
+      "args": [
+       0.0,
+       "meltsn"
+      ]
+     },
+     {
+      "op": "/",
+      "args": [
+       "evapsn",
+       {
+        "op": "const",
+        "args": [],
+        "value": 330.0,
+        "units": "kg/m^3"
+       }
       ]
      }
     ]

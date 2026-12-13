@@ -183,6 +183,26 @@
      "default": 0.0,
      "description": "the conservative snow-volume-flux divergence D(vsnon*uvel,x) + D(vsnon*vvel,y) (the rule target of the vsnon continuity equation), [m/s]"
     },
+    "qicen_in": {
+     "type": "parameter",
+     "shape": [
+      "ncat",
+      "ice_layer"
+     ],
+     "units": "J/m^3",
+     "default": 0.0,
+     "description": "ice layer enthalpy tracer input (nt_qice, ice_transport_driver.F90:98-102), the pre-transport state wired from the thermodynamics component (cice.esm maps Thermodynamics.qicen -> Transport.qicen_in by param_to_var); the advected product form d(vicen*qicen)/dt + div(vicen*qicen*u) = 0 is carried by the transported unknown vqicen (the product-form LHS cannot define an unknown under the esm equation-balance rule) and the transported enthalpy state is recovered as qicen_adv = vqicen/vicen, [J/m3]"
+    },
+    "qsnon_in": {
+     "type": "parameter",
+     "shape": [
+      "ncat",
+      "snow_layer"
+     ],
+     "units": "J/m^3",
+     "default": 0.0,
+     "description": "snow layer enthalpy tracer input (nt_qsno), the pre-transport state wired from the thermodynamics component (cice.esm maps Thermodynamics.qsnon -> Transport.qsnon_in by param_to_var; the transported snow enthalpy state is recovered as qsnon_adv = vsqsnon/vsnon), [J/m3]"
+    },
     "uvel": {
      "type": "parameter",
      "shape": [
@@ -342,7 +362,7 @@
      ],
      "units": "J/m^3",
      "default": 0.0,
-     "description": "the advected mushy ice-layer enthalpy tracer recovered from the transported product by qicen_adv = vqicen/vicen over the passive layer axis (tracers_to_state F90:1060-1070; the dump column qice_k of the per-layer formulation; the _adv suffix avoids shadowing Thermodynamics.qicen in the cice.esm assembly test, whose initial-conditions shape check resolves an override key's trailing local name against the first declaring model), [J/m3]"
+     "description": "the advected mushy ice-layer enthalpy tracer recovered from the transported product by qicen_adv = vqicen/vicen over the passive layer axis (tracers_to_state F90:1060-1070; the dump column qice_k of the per-layer formulation; the _adv suffix disambiguates the recovered state from the wired input qicen_in, because the esm CLI's initial-conditions shape check resolves an override key's trailing local name against the first declaring model -- a Transport state named qicen would shadow Thermodynamics.qicen in the assembly test, see stage2/README-cice-transport-esd.md), [J/m3]"
     },
     "qsnon_adv": {
      "type": "unknown",
@@ -479,7 +499,12 @@
       "bindings": {
        "product": "aTsfcn",
        "mass": "aicen",
-       "floor": {"op": "const", "args": [], "value": 0.0, "units": "degC"}
+       "floor": {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "degC"
+       }
       }
      }
     },
@@ -520,7 +545,12 @@
       "bindings": {
        "product": "vqicen",
        "mass": "vicen",
-       "floor": {"op": "const", "args": [], "value": 0.0, "units": "J/m^3"}
+       "floor": {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "J/m^3"
+       }
       }
      }
     },
@@ -599,7 +629,7 @@
        "variable": "div_flux"
       }
      ],
-     "description": "Instantaneous pin of the lowered flux divergence at global (3,7) = local (2,4) with a uniform field: with the initial aicen = 1 everywhere (full 3x5x5 array of ones; the CLI rejects scalar initial_conditions on shaped states) and the dump's velocity/grid parameters, the algebraic rewrite target div_flux = D(aicen*uvel,x) + D(aicen*vvel,y) reduces to the discrete velocity divergence D_vel = 1.1240071614720283e-07 1/s of the rule's centered reconstruction (the flux-form operator is linear in aicen, so the c = 1 field evaluates the velocity divergence exactly; asserted at time 0 with rel 1e-12, independent of the integrator). The dump's t_exit aicen at (3,7) differs from the continuous-limit 1 - D_vel*3600 = 0.99959535742187011 by the incremental-remap scheme difference (documented in README.md); this pin locks the lowered operator itself, independent of the remap scheme and of the integration solver (the earlier integrated form of this pin was solver-sensitive: the bdf integrator converges to the exponential exp(-D_vel*3600) = 0.9995954392786368, whose (D*dt)^2/2 = 8.2e-8 difference from the Euler form exceeds rel 1e-12).",
+     "description": "Instantaneous pin of the lowered flux divergence at global (3,7) = local (2,4) with a uniform field: with the initial aicen = 1 everywhere (full 3x5x5 array of ones; the CLI rejects scalar initial_conditions on shaped states) and the dump's velocity/grid parameters, the algebraic rewrite target div_flux = D(aicen*uvel,x) + D(aicen*vvel,y) reduces to the discrete velocity divergence D_vel = 1.1240071614720283e-07 1/s of the rule's centered reconstruction (the flux-form operator is linear in aicen, so the c = 1 field evaluates the velocity divergence exactly; asserted at time 0 with rel 1e-12, independent of the integrator). The dump's t_exit aicen at (3,7) differs from the continuous-limit 1 - D_vel*3600 = 0.99959535742187011 by the incremental-remap scheme difference (documented in stage2/README-cice.md); this pin locks the lowered operator itself, independent of the remap scheme and of the integration solver (the earlier integrated form of this pin was solver-sensitive: the bdf integrator converges to the exponential exp(-D_vel*3600) = 0.9995954392786368, whose (D*dt)^2/2 = 8.2e-8 difference from the Euler form exceeds rel 1e-12).",
      "id": "cice_transport_uniform_field",
      "initial_conditions": {
       "aicen": [
@@ -5782,8 +5812,8 @@
      ]
     },
     {
-     "id": "cice_transport_centered_flux_35_integrated",
-     "description": "Integrated scheme-difference check of the traced step-1 transport over [0, 3600] s at one interior cell -- NOT a pin of CICE's incremental remapping. The continuity system is integrated from the transport dump's t_entr state (the initial_conditions aicen/vicen/vsnon) with the dump's velocity and grid parameters (uvel/vvel = the t_entr step-1 ncat-1 rows; HTE/HTN/tarea from the stress-dump metrics) using the rule's CENTERED face-average flux divergence, and the state at local cell (2,4) = global (3,7), t = 3600 s, is compared against the dump's t_exit state, which the Fortran produced with the incremental-remapping departure-cell integrals (transport_integrals, ice_transport_remap.F90:3188-3472). The two schemes differ at O(C*Delta c): the measured residuals are aicen rel <= 3.04e-5, vicen rel <= 3.33e-5, vsnon rel <= 1.78e-4 over the five categories, while the entry-to-exit change at this cell is only ~3e-4..5.5e-4 relative -- i.e. the residual is ~10% of the transported change, and the tolerances rel 1e-4 / 1e-4 / 2e-4 are loose relative to that change (they are the observed scheme residual rounded up, not a numerical-accuracy statement: a model that transported nothing would miss the aicen/vicen exit values by ~3e-4..5.5e-4, i.e. 3-5x the tolerance, so the test still discriminates transport from no transport, but it cannot distinguish the centered scheme from a ~10%-different one). The centered scheme carries no positivity or monotonicity guarantee (see the file description and README.md 'Transport scheme'); this interior cell has smooth fields, so no negative values arise here. The expected values are the dump's t_exit rows for cell (3,7).",
+     "id": "cice_transport_remap_35_integrated",
+     "description": "Integrated pin of the traced step-1 transport over [0, 3600] s: the continuity system is integrated from the transport dump's t_entr state (the initial_conditions aicen/vicen/vsnon) with the dump's velocity and grid parameters (uvel/vvel = the t_entr step-1 ncat-1 rows; HTE/HTN/tarea from the stress-dump metrics), and the exit state at local cell (2,4) = global (3,7), t = 3600, is asserted against the dump's t_exit state. The pin is NOT exact: the model integrates the continuous flux form with the rule's centered face-average edge reconstruction (edgearea_e/n, ice_transport_remap.F90:658-666), while the Fortran integrates the incremental-remapping departure-cell integrals, so the residuals quantify the scheme difference (O(C*DeltaC)): aicen rel <= 3.04e-5, vicen rel <= 3.33e-5, vsnon rel <= 1.78e-4 over the five categories, hence the per-assertion tolerances rel 1e-4 / 1e-4 / 2e-4 (the transport_35.py scratch analysis of /scratch.local/ctessum/cice_verify; the entry-to-exit change is ~3e-4..5.5e-4 relative, so the scheme residual is ~10% of the transported change). The expected values are the dump's t_exit rows for cell (3,7).",
      "time_span": {
       "start": 0.0,
       "end": 3600.0
