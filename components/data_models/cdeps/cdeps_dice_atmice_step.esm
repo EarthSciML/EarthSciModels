@@ -1,0 +1,587 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cdeps_dice_atmice_step",
+  "description": "One pass of the DICE ice-atmosphere bulk-flux stability iteration (stage 2 of the EqESM project, milestone M8 DICE part): the identical stability-and-coefficient block that dice_flux_atmice executes exactly twice (dice/dice_flux_atmice_mod.F90:159-177, the first estimate, and F90:183-201, the iterate-to-converge block -- the comment says iterate but the loop is a fixed 2-pass sequence with no convergence test), transcribed once and mounted twice by reference in cdeps_dice.esm (top-level models.Pass1/Pass2). Inputs are the pass-invariant pointwise fields vmag/delt/delq/thvbot/qbot/zbot/alz (the wind magnitude max(umin, |u,v|), the potential-temperature and specific-humidity differences thbot - ts and qbot - ssq, the virtual potential temperature thvbot = thbot*(1 + zvir*qbot) of F90:136, the humidity qbot, the height zbot and its logarithm alz = ln(zbot/zref) of F90:141) and the neutral exchange coefficient rdn = karman/ln(zref/zzsice) (F90:150; rhn = ren = rdn, F90:151-152), plus the previous pass's state ustar_prev/tstar_prev/qstar_prev (the neutral seeds ustar = rdn*vmag, tstar = rdn*delt, qstar = rdn*delq of F90:155-157 feed pass 1; pass 1's outputs feed pass 2). Outputs are the pass state hol (the sign-preserving |hol| <= 10 clamped Monin-Obukhov parameter of F90:162, built from the unclamped hol_raw of F90:160-161), stable = 0.5 + sign(0.5, hol) (F90:163), xsq/xqq (F90:164-165), psimh/psixh (F90:166-167), the shifted coefficients rd/rh/re (F90:170-172) and the updated ustar/tstar/qstar (F90:175-177). The shared laws are imported by reference from ./cmeps_templates.esm (stability_parameter with thbot bound to the DICE thvbot, stability_parameter_clamp, psi_momentum, psi_scalar and exchange_coefficient_shift -- the Large & Pond stability math of flux_atmocn_Large.F90 is textually identical to the DICE copy, including the 1.571 Paulson constant; the CICE atmo templates differ in the stable branch and are NOT used). The CESM constants karman = 0.4, g = 9.80616 m/s^2 and zvir = 0.6077930728241563 (SHR_CONST_ZVIR, the RGAS = AVOGAD*BOLTZ chain of share/shr_const_mod.F90, NOT the textbook RWV/RDAIR - 1, which differs at 2.2e-8 relative and shows up at 1e-9 in the stability iteration) are parameters with defaults and are not coupled (the ren precedent of the cmeps_aoflux_step mounts). Reference: stage1/EqESM-cesm-cdeps/components/cdeps/dice/dice_flux_atmice_mod.F90.",
+  "tags": [
+   "eqesm:stage2",
+   "data_models",
+   "cdeps",
+   "dice"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CDEPS (Community Data Models for Earth Prediction Systems), ESCOMP/CDEPS (the data-model sources of the instrumented CESM3 fork) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CDEPS"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ],
+  "license": "MIT"
+ },
+ "models": {
+  "DiceAtmIceStep": {
+   "expression_template_imports": [
+    {
+     "ref": "../../coupler/cmeps/cmeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "vmag": {
+     "type": "parameter",
+     "units": "m/s",
+     "default": 6.0,
+     "description": "wind magnitude max(umin, sqrt(ubot^2 + vbot^2)) with umin = 1.0 m/s (dice_flux_atmice_mod.F90:62,135), coupled from the parent for every mount, [m/s]"
+    },
+    "delt": {
+     "type": "parameter",
+     "units": "K",
+     "default": -10.0,
+     "description": "potential-temperature difference delt = thbot - ts (dice_flux_atmice_mod.F90:139), coupled from the parent for every mount, [K]"
+    },
+    "delq": {
+     "type": "parameter",
+     "units": "kg/kg",
+     "default": -0.001,
+     "description": "specific-humidity difference delq = qbot - ssq (dice_flux_atmice_mod.F90:140), coupled from the parent for every mount, [kg/kg]"
+    },
+    "thvbot": {
+     "type": "parameter",
+     "units": "K",
+     "default": 270.0,
+     "description": "virtual potential temperature thvbot = thbot*(1 + zvir*qbot) (dice_flux_atmice_mod.F90:136), the hol denominator of F90:161/185, coupled from the parent for every mount, [K]"
+    },
+    "qbot": {
+     "type": "parameter",
+     "units": "kg/kg",
+     "default": 0.002,
+     "description": "specific humidity at zbot (dice_flux_atmice_mod.F90:74), coupled from the parent for every mount, [kg/kg]"
+    },
+    "zbot": {
+     "type": "parameter",
+     "units": "m",
+     "default": 10.0,
+     "description": "height of the lowest atmosphere model level = Sa_z (dice_flux_atmice_mod.F90:63), coupled from the parent for every mount, [m]"
+    },
+    "alz": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "ln(zbot/zref) with zref = 10 m (dice_flux_atmice_mod.F90:141), coupled from the parent for every mount, [-]"
+    },
+    "rdn": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0333,
+     "description": "neutral exchange coefficient rdn = karman/ln(zref/zzsice) with zref = 10 m and the ice roughness zzsice = 5e-4 m (dice_flux_atmice_mod.F90:64,150); rhn = ren = rdn (F90:151-152), so the scalar shifts use rdn too, coupled from the parent for every mount, [-]"
+    },
+    "ustar_prev": {
+     "type": "parameter",
+     "units": "m/s",
+     "default": 0.2,
+     "description": "friction velocity of the previous pass (the neutral seed ustar = rdn*vmag of dice_flux_atmice_mod.F90:155 feeds pass 1; pass 1's ustar feeds pass 2), the hol numerator input of F90:160-161, [m/s]"
+    },
+    "tstar_prev": {
+     "type": "parameter",
+     "units": "K",
+     "default": -0.3,
+     "description": "temperature scale of the previous pass (the neutral seed tstar = rdn*delt of dice_flux_atmice_mod.F90:156 feeds pass 1; pass 1's tstar feeds pass 2), [K]"
+    },
+    "qstar_prev": {
+     "type": "parameter",
+     "units": "kg/kg",
+     "default": -3e-05,
+     "description": "humidity scale of the previous pass (the neutral seed qstar = rdn*delq of dice_flux_atmice_mod.F90:157 feeds pass 1; pass 1's qstar feeds pass 2), [kg/kg]"
+    },
+    "karman": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.4,
+     "description": "von Karman constant = 0.4 (shr_const_mod.F90:32, loc_karman of dice_flux_atmice_mod.F90:67), not coupled (the parent carries the same constant, the ren precedent), [-]"
+    },
+    "g": {
+     "type": "parameter",
+     "units": "m/s^2",
+     "default": 9.80616,
+     "description": "gravitational acceleration = 9.80616 m/s^2 (shr_const_mod.F90:21, loc_g of dice_flux_atmice_mod.F90:66), not coupled, [m/s2]"
+    },
+    "zvir": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.6077930728241563,
+     "description": "SHR_CONST_ZVIR = (RGAS/MWWV)/(RGAS/MWDAIR) - 1 with RGAS = AVOGAD*BOLTZ (share/shr_const_mod.F90), NOT the textbook RWV/RDAIR - 1 (differs at 2.2e-8 relative; see stage1/runs/CDEPS_LANE.md Findings), the hol denominator of dice_flux_atmice_mod.F90:161/185, not coupled, [-]"
+    },
+    "hol_raw": {
+     "type": "unknown",
+     "units": "1",
+     "description": "Monin-Obukhov stability parameter, unclamped: hol = karman*g*zbot*(tstar/thvbot + qstar/(1/zvir + qbot))/ustar^2 (dice_flux_atmice_mod.F90:160-161), [-]"
+    },
+    "hol": {
+     "type": "unknown",
+     "units": "1",
+     "description": "sign-preserving |hol| <= 10 clamp of the stability parameter (dice_flux_atmice_mod.F90:162), [-]"
+    },
+    "stable": {
+     "type": "unknown",
+     "units": "1",
+     "description": "stability flag stable = 0.5 + sign(0.5, hol) (dice_flux_atmice_mod.F90:163): 1 stable (hol >= 0), 0 unstable; the transcription ifelse(hol >= 0, 1, 0) coincides with the Fortran on every reachable value (the hol = -0.0 edge is unattainable through the sign-preserving clamp), [-]"
+    },
+    "xsq": {
+     "type": "unknown",
+     "units": "1",
+     "description": "xsq = max(sqrt(|1 - 16*hol|), 1) (dice_flux_atmice_mod.F90:164), [-]"
+    },
+    "xqq": {
+     "type": "unknown",
+     "units": "1",
+     "description": "xqq = sqrt(xsq) (dice_flux_atmice_mod.F90:165), the argument of the Paulson functions, [-]"
+    },
+    "psimh": {
+     "type": "unknown",
+     "units": "1",
+     "description": "momentum stability function psimh = -5*hol*stable + (1-stable)*psimhu(xqq) (dice_flux_atmice_mod.F90:166), the psi_momentum template of cmeps_templates.esm (identical law, flux_atmocn_Large.F90:258), [-]"
+    },
+    "psixh": {
+     "type": "unknown",
+     "units": "1",
+     "description": "scalar stability function psixh = -5*hol*stable + (1-stable)*psixhu(xqq) (dice_flux_atmice_mod.F90:167), the psi_scalar template of cmeps_templates.esm (flux_atmocn_Large.F90:259), [-]"
+    },
+    "rd": {
+     "type": "unknown",
+     "units": "1",
+     "description": "momentum exchange coefficient shifted to the measurement height and stability rd = rdn/(1 + rdn/karman*(alz - psimh)) (dice_flux_atmice_mod.F90:170), [-]"
+    },
+    "rh": {
+     "type": "unknown",
+     "units": "1",
+     "description": "heat exchange coefficient rh = rdn/(1 + rdn/karman*(alz - psixh)) (dice_flux_atmice_mod.F90:171, rhn = rdn), [-]"
+    },
+    "ustar": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "updated friction velocity ustar = rd*vmag (dice_flux_atmice_mod.F90:175), [m/s]"
+    },
+    "tstar": {
+     "type": "unknown",
+     "units": "K",
+     "description": "updated temperature scale tstar = rh*delt (dice_flux_atmice_mod.F90:176), [K]"
+    },
+    "qstar": {
+     "type": "unknown",
+     "units": "kg/kg",
+     "description": "updated humidity scale qstar = re*delq (dice_flux_atmice_mod.F90:177), [kg/kg]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "hol_raw",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stability_parameter",
+      "bindings": {
+       "ustar": "ustar_prev",
+       "tstar": "tstar_prev",
+       "qstar": "qstar_prev",
+       "thbot": "thvbot",
+       "qbot": "qbot",
+       "zbot": "zbot",
+       "karman": "karman",
+       "g": "g",
+       "zvir": "zvir"
+      }
+     }
+    },
+    {
+     "lhs": "hol",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stability_parameter_clamp",
+      "bindings": {
+       "hol_raw": "hol_raw"
+      }
+     }
+    },
+    {
+     "lhs": "stable",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">=",
+        "args": [
+         "hol",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "1"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "xsq",
+     "rhs": {
+      "op": "max",
+      "args": [
+       {
+        "op": "sqrt",
+        "args": [
+         {
+          "op": "abs",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "const",
+              "args": [],
+              "value": 1.0,
+              "units": "1"
+             },
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "const",
+                "args": [],
+                "value": 16.0,
+                "units": "1"
+               },
+               "hol"
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "xqq",
+     "rhs": {
+      "op": "sqrt",
+      "args": [
+       "xsq"
+      ]
+     }
+    },
+    {
+     "lhs": "psimh",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "psi_momentum",
+      "bindings": {
+       "hol": "hol",
+       "stable": "stable",
+       "xqq": "xqq"
+      }
+     }
+    },
+    {
+     "lhs": "psixh",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "psi_scalar",
+      "bindings": {
+       "hol": "hol",
+       "stable": "stable",
+       "xqq": "xqq"
+      }
+     }
+    },
+    {
+     "lhs": "rd",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "exchange_coefficient_shift",
+      "bindings": {
+       "c": "rdn",
+       "alz": "alz",
+       "psi": "psimh",
+       "karman": "karman"
+      }
+     }
+    },
+    {
+     "lhs": "rh",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "exchange_coefficient_shift",
+      "bindings": {
+       "c": "rdn",
+       "alz": "alz",
+       "psi": "psixh",
+       "karman": "karman"
+      }
+     }
+    },
+    {
+     "lhs": "ustar",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "rd",
+       "vmag"
+      ]
+     }
+    },
+    {
+     "lhs": "tstar",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "rh",
+       "delt"
+      ]
+     }
+    },
+    {
+     "lhs": "qstar",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "rh",
+       "delq"
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "pass2_unstable_step3_pet1_n7023",
+     "description": "The final (2nd) stability pass of the traced dice row (step 3, pet 1, n 7023; dice_ssmi_exports_001.csv): the unstable branch (hol = -0.1685, stable = 0, the delt = thbot - ts = -1.45 K boundary layer above the 271.09 K ice). All inputs are derived from the dump row (not dump columns): the pass-invariant fields from the imported Sa_*/Si_t columns (vmag/delt/delq/thvbot/qbot/zbot/alz/rdn) and the prev state as the neutral-seeded 1st-pass outputs (ustar0/tstar0/qstar0 through the same law); the expected pass-2 state is derived from the dumped final fluxes through the chain verified by stage1/analysis/check_cdeps_drof_dice.py (the parent's end-to-end pins cover the dump columns; this test pins the pass law itself standalone, derived values marked as such).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "vmag": 5.851135287356023,
+      "delt": -1.4507515257698742,
+      "delq": -0.0009887040488660626,
+      "thvbot": 270.0056438373835,
+      "qbot": 0.002209872817602444,
+      "zbot": 10.0,
+      "alz": 0.0,
+      "rdn": 0.04038981196049126,
+      "ustar_prev": 0.24661821258294808,
+      "tstar_prev": -0.06347468417403102,
+      "qstar_prev": -4.3258735992061267e-05
+     },
+     "assertions": [
+      {
+       "variable": "hol",
+       "time": 0.0,
+       "expected": -0.16854681377699696,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "stable",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "xqq",
+       "time": 0.0,
+       "expected": 1.386612119001277,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "psimh",
+       "time": 0.0,
+       "expected": 0.4118234067140276,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "psixh",
+       "time": 0.0,
+       "expected": 0.7587166572935239,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "rd",
+       "time": 0.0,
+       "expected": 0.04214224121868725,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "rh",
+       "time": 0.0,
+       "expected": 0.0437408443122498,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "ustar",
+       "time": 0.0,
+       "expected": 0.24657995468293045,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tstar",
+       "time": 0.0,
+       "expected": -0.06345709662445892,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "qstar",
+       "time": 0.0,
+       "expected": -4.3246749872341466e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "pass2_stable_step6_pet5_n13",
+     "description": "The final (2nd) stability pass of the traced dice row (step 6, pet 5, n 13; dice_ssmi_exports_005.csv): the stable branch (hol = 2.14, stable = 1, the delt = +5.47 K boundary layer above the 265.57 K ice; the clamped |hol| <= 10 does not engage). Inputs derived from the dump row and the prev state as the neutral-seeded 1st-pass outputs, as in the unstable test; expected values derived from the dumped final fluxes through the verified chain (stage1/analysis/check_cdeps_drof_dice.py).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "vmag": 3.9471189023038975,
+      "delt": 5.469055704455343,
+      "delq": 0.0010310705343096749,
+      "thvbot": 271.5661613772702,
+      "qbot": 0.003207145611404041,
+      "zbot": 10.0,
+      "alz": 0.0,
+      "rdn": 0.04038981196049126,
+      "ustar_prev": 0.09641726227062619,
+      "tstar_prev": 0.13359399381694537,
+      "qstar_prev": 2.5186218248460702e-05
+     },
+     "assertions": [
+      {
+       "variable": "hol",
+       "time": 0.0,
+       "expected": 2.1401459705284456,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "stable",
+       "time": 0.0,
+       "expected": 1.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "psimh",
+       "time": 0.0,
+       "expected": -10.700729852642228,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "psixh",
+       "time": 0.0,
+       "expected": -10.700729852642228,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "rd",
+       "time": 0.0,
+       "expected": 0.019413501232979125,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "rh",
+       "time": 0.0,
+       "expected": 0.019413501232979125,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "ustar",
+       "time": 0.0,
+       "expected": 0.07662739767659192,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tstar",
+       "time": 0.0,
+       "expected": 0.10617351966167532,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "qstar",
+       "time": 0.0,
+       "expected": 2.0016689089109317e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

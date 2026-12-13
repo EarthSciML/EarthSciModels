@@ -1,0 +1,1396 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cdeps_docn",
+  "description": "DOCN data-ocean datamodes (stage 2 of the EqESM project, milestone M8 DOCN part): the SSTDATA pass-through and the SOM slab-ocean update of the CDEPS fork (cdeps1.0.112, branch instrument/cdeps-dumps). SSTDATA (docn_datamode_sstdata_mod.F90): So_t = strm_t + TkFrz on every cell (the SST stream is assumed in degC), with So_s = OCN_REF_SAL and So_u = So_v = 0 fixed at init_pointers - the datamode has no mask logic. SOM (docn_datamode_som_mod.F90): the slab temperature evolves as dT/dt = Q_net/(cpsw*rhosw*h) with Q_net = swnet + lwup + lwdn + sen + lat + melth - qbot - (snow + rofi)*latice (the qbot and snow/rofi terms carry the latent heat of the prescribed Q-flux and of the liquid precipitation/runoff entering the slab), the freezing clamp So_t = max(tfreeze, T) (reset_temp for datamode = 'SOM'), and the ice-formation/melt potential Fioo_q = (tfreeze - T)*cpsw*rhosw*h/dt (q > 0 = ice formed); the restart temperature somtp = So_t feeds the next step's update (the tests honor the chain by initializing T with the previous step's dumped somtp). tfreeze = shr_frz_freezetemp(strm_s) + TkFrz with the mushy option (share/shr_frz_mod.F90.in, TFREEZE_SALTWATER_OPTION default) - the sea_freezing_temperature template of the CICE lane (stage2/cice_templates.esm) imported by reference, one law one template; the law's max(s,0) guard (applied inside the Fortran function) is applied at the call site because the docn stream salinity is not pre-clamped (unlike the CICE import), and So_u/v/s/dhdx/dhdy pass the stream through. Salinity units: the Fortran stream salinity is in psu (PSS-78 practical salinity, dimensionless); psu and ppt are numerically identical measures, so the CICE template (ppt-spelled constants) applies unchanged - the models spell the salinity ppt (the CICE-lane coupled convention; the units DB's ppt is a dimensionless scale label that does not change the value). Constants (share/shr_const_mod.F90): CPSW = 3.996e3, RHOSW = 1.026e3, LATICE = 3.337e5, TKFRZ = 273.15, OCN_REF_SAL = 34.7, ZSRFLYR = 3.0, SPVAL = 1e30. The stream layer (shr_strdata_advance, linear tintalgo) is upstream of these datamodes: its interpolation law is the stream_interp template, pinned by the DATM lane (cdeps_datm_gswp3.esm/cdeps_datm_jra.esm), and the docn dump rows carry the post-interpolation strm_* values, so these models consume them as inputs (the streams-layer trace for docn is intentionally not duplicated; see stage1/runs/CDEPS_LANE.md). Tests are pinned to the stage-1 dump rows (stage1/dumps/cdeps/docn_som_{streams,exports}_<pet>.csv and docn_sstdata_*_<pet>.csv, rel 1e-12): sstdata rows (14400 merged), the som step-0 init rows (3456) and the step-1..11 advance rows. Coverage gaps (not traced): the datamodes' land-cell branches (init: So_t = 0; advance: So_t = strm_t passthrough - the trace filters to ocean points and the coupled runs mask land cells downstream, so both branches are inert in the runs) and the So_fswpen-connected branch (the field is not connected in the traced runs, so the dump carries only the spval branch).",
+  "tags": [
+   "eqesm:stage2",
+   "data_models",
+   "cdeps",
+   "docn"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CDEPS (Community Data Models for Earth Prediction Systems), ESCOMP/CDEPS (the data-model sources of the instrumented CESM3 fork) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CDEPS"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ]
+ },
+ "models": {
+  "Sstdata": {
+   "expression_template_imports": [
+    {
+     "ref": "./cdeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "strm_t": {
+     "type": "parameter",
+     "units": "degC",
+     "default": 26.73659324645996,
+     "description": "prescribed-SST stream value at the traced point after the time interpolation of shr_strdata_advance (the linear tintalgo of the sst_HadOIBl_bc climatology stream; the interpolation law is the stream_interp template, pinned by the DATM lane - the docn dump carries the post-interpolation value), [degC]"
+    },
+    "So_t": {
+     "type": "unknown",
+     "units": "K",
+     "description": "ocean temperature export So_t = strm_t + TkFrz (the only sstdata datamode law; applied on every cell, no mask logic), [K]"
+    },
+    "So_s": {
+     "type": "unknown",
+     "units": "ppt",
+     "description": "ocean salinity export, fixed at the ocean reference salinity OCN_REF_SAL = 34.7 by init_pointers (psu in the Fortran; spelled ppt - numerically identical, PSS-78 - to match the cice sea_freezing_temperature template units), [ppt]"
+    },
+    "So_u": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "zonal surface-current export, fixed at 0 by init_pointers, [m/s]"
+    },
+    "So_v": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "meridional surface-current export, fixed at 0 by init_pointers, [m/s]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "So_t",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "strm_t",
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "tkfrz",
+        "bindings": {}
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "So_s",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 34.7,
+      "units": "ppt"
+     }
+    },
+    {
+     "lhs": "So_u",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "m/s"
+     }
+    },
+    {
+     "lhs": "So_v",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "m/s"
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "sstdata_step0_pet40_n10",
+     "description": "Traced sstdata row (step 0, pet 40, local cell 10; lon 42.5, lat 0.95, a coastal cell whose ocn_fraction omask = 0.1128): the datamode law So_t = strm_t + TkFrz holds identically on fractional-mask cells (the sstdata datamode has no mask logic; the traced points are the first ocean-filtered points, omask /= 0), with So_s = 34.7 and So_u = So_v = 0 (init_pointers).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_t": 26.73659324645996
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 0.0,
+       "expected": 299.88659324645994,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_s",
+       "time": 0.0,
+       "expected": 34.7,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_u",
+       "time": 0.0,
+       "expected": 0.0
+      },
+      {
+       "variable": "So_v",
+       "time": 0.0,
+       "expected": 0.0
+      }
+     ]
+    },
+    {
+     "id": "sstdata_step11_pet40_n10",
+     "description": "The same cell (pet 40, n 10) six model hours later (step 11 = the last traced advance call): the prescribed SST has drifted by the climatology's linear time interpolation (strm_t = 26.73099 degC) and So_t follows to the last digit.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_t": 26.730986625917495
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 0.0,
+       "expected": 299.88098662591744,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_s",
+       "time": 0.0,
+       "expected": 34.7,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "sstdata_step11_pet73_n1_frozen",
+     "description": "An ice-covered cell of the climatology (pet 73, n 1; lon 230, lat 74.8, the Arctic): the HadOIBl SST is pinned at -1.8 degC where the climatology is sea-ice covered, and the datamode passes it through with the TkFrz conversion (So_t = 271.35 K) - no freezing logic exists in the sstdata datamode.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_t": -1.7999999523162842
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 0.0,
+       "expected": 271.3500000476837,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "sstdata_step0_pet36_n1_open",
+     "description": "An open-ocean cell (pet 36, n 1; lon 90, lat -8.53, omask = 1.0): the tropical SST 28.39 degC converts to 301.54 K (the dump's So_t 301.539640808105446 agrees with the model's strm_t + 273.15 to round-off).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_t": 28.38964080810547
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 0.0,
+       "expected": 301.53964080810545,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "SomInit": {
+   "expression_template_imports": [
+    {
+     "ref": "./cdeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "strm_t": {
+     "type": "parameter",
+     "units": "degC",
+     "default": -1.7138839801152548,
+     "description": "interpolated som-stream surface temperature at the traced point (the pop_frc.1x1d stream, linear tintalgo; post-interpolation value carried by the dump), [degC]"
+    },
+    "strm_s": {
+     "type": "parameter",
+     "units": "ppt",
+     "default": 34.28635737101237,
+     "description": "interpolated som-stream surface salinity (psu in the Fortran - PSS-78 practical salinity is dimensionless; spelled ppt, numerically identical, to match the cice sea_freezing_temperature template units used by the SOM advance model), [ppt]"
+    },
+    "strm_u": {
+     "type": "parameter",
+     "units": "m/s",
+     "default": -4.3880003067897634e-05,
+     "description": "interpolated som-stream zonal current, [m/s]"
+    },
+    "strm_v": {
+     "type": "parameter",
+     "units": "m/s",
+     "default": -6.49969142007952e-05,
+     "description": "interpolated som-stream meridional current, [m/s]"
+    },
+    "strm_dhdx": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "interpolated som-stream zonal sea-surface-height gradient, [1]"
+    },
+    "strm_dhdy": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "interpolated som-stream meridional sea-surface-height gradient, [1]"
+    },
+    "omask": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0,
+     "description": "ocean mask/fraction of the cell (So_omask = ocn_fraction from the model_maskfile; the traced points all have omask /= 0 - the land branch So_t = 0 is not traced, a coverage gap: the trace filters to ocean points and the coupled runs mask land cells downstream), [1]"
+    },
+    "fswpen_connected": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "1 when the mediator connects the So_fswpen export (the diurnal-cycle shortwave-penetration fraction; not connected in the traced runs, so the export holds the spval initial value - the connected branch is a coverage gap), [1]"
+    },
+    "zsrflyr": {
+     "type": "parameter",
+     "units": "m",
+     "default": 3.0,
+     "description": "SHR_CONST_ZSRFLYR = 3.0 m, the ocean surface-layer depth for the diurnal SST calculation (share/shr_const_mod.F90:39), [m]"
+    },
+    "swp_frac1": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.67,
+     "description": "shortwave band-1 fraction 0.67 of the two-band penetration swp = 0.67*exp(-ZSRFLYR/1) + 0.33*exp(-ZSRFLYR/17) (a literal of docn_datamode_som_mod.F90:154), [1]"
+    },
+    "swp_frac2": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.33,
+     "description": "shortwave band-2 fraction 0.33 of the two-band penetration swp = 0.67*exp(-ZSRFLYR/1) + 0.33*exp(-ZSRFLYR/17) (a literal of docn_datamode_som_mod.F90:154), [1]"
+    },
+    "swp_dep1": {
+     "type": "parameter",
+     "units": "m",
+     "default": 1.0,
+     "description": "shortwave band-1 e-folding depth 1.0 m of the two-band penetration swp = 0.67*exp(-ZSRFLYR/1) + 0.33*exp(-ZSRFLYR/17) (a literal of docn_datamode_som_mod.F90:154), [m]"
+    },
+    "swp_dep2": {
+     "type": "parameter",
+     "units": "m",
+     "default": 17.0,
+     "description": "shortwave band-2 e-folding depth 17.0 m of the two-band penetration swp = 0.67*exp(-ZSRFLYR/1) + 0.33*exp(-ZSRFLYR/17) (a literal of docn_datamode_som_mod.F90:154), [m]"
+    },
+    "So_t": {
+     "type": "unknown",
+     "units": "K",
+     "description": "ocean temperature export on the first call (the InitializeRealize-phase advance; first_time branch): somtp = strm_t + TkFrz on a fresh run (restart_read = .false.) and So_t = somtp on ocean cells, So_t = 0 on land; the imported fluxes are not yet filled on this call (NaN in the dump) and the branch does not use them, [K]"
+    },
+    "somtp": {
+     "type": "unknown",
+     "units": "K",
+     "description": "restart temperature = So_t on the first call (land cells are never set by the datamode - the restart file's land entries are uninitialized; the model pins the ocean branch), [K]"
+    },
+    "So_s": {
+     "type": "unknown",
+     "units": "ppt",
+     "description": "surface salinity export = strm_s (passthrough; psu in the Fortran, spelled ppt - numerically identical, PSS-78), [ppt]"
+    },
+    "So_u": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "zonal current export = strm_u (passthrough), [m/s]"
+    },
+    "So_v": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "meridional current export = strm_v (passthrough), [m/s]"
+    },
+    "So_dhdx": {
+     "type": "unknown",
+     "units": "1",
+     "description": "zonal sea-surface-height gradient export = strm_dhdx (passthrough), [1]"
+    },
+    "So_dhdy": {
+     "type": "unknown",
+     "units": "1",
+     "description": "meridional sea-surface-height gradient export = strm_dhdy (passthrough), [1]"
+    },
+    "So_bldepth": {
+     "type": "unknown",
+     "units": "m",
+     "description": "boundary-layer depth export, 0 on the first call (the strm_So_h copy happens from the second call), [m]"
+    },
+    "swp": {
+     "type": "unknown",
+     "units": "1",
+     "description": "the shortwave-penetration fraction swp = swp_frac1*exp(-zsrflyr/swp_dep1) + swp_frac2*exp(-zsrflyr/swp_dep2) of docn_datamode_som_mod.F90:154 (the two-band absorption of the diurnal-cycle surface-flux correction; So_fswpen is only needed for the diurnal-cycle atm/ocn flux calculation, which cmeps does not implement - docn_datamode_som_mod.F90:197-198), [1]"
+    },
+    "Fioo_q": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "ice-formation/melt-potential heat flux export, 0 on the first call, [W/m2]"
+    },
+    "tfreeze": {
+     "type": "unknown",
+     "units": "K",
+     "description": "freezing temperature, spval (1e30) on the first call - the datamode computes it only from the second call (the dump carries the spval marker), [K]"
+    },
+    "So_fswpen": {
+     "type": "unknown",
+     "units": "1",
+     "description": "shortwave-penetration fraction export = swp when the mediator connects the field (init_pointers sets So_fswpen = swp only if the export state carries the field), else the spval initial value, [1]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "So_s",
+     "rhs": "strm_s"
+    },
+    {
+     "lhs": "So_u",
+     "rhs": "strm_u"
+    },
+    {
+     "lhs": "So_v",
+     "rhs": "strm_v"
+    },
+    {
+     "lhs": "So_dhdx",
+     "rhs": "strm_dhdx"
+    },
+    {
+     "lhs": "So_dhdy",
+     "rhs": "strm_dhdy"
+    },
+    {
+     "lhs": "tfreeze",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 1e+30,
+      "units": "K"
+     }
+    },
+    {
+     "lhs": "Fioo_q",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "W/m^2"
+     }
+    },
+    {
+     "lhs": "So_bldepth",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "m"
+     }
+    },
+    {
+     "lhs": "swp",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "swp_frac1",
+         {
+          "op": "exp",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "zsrflyr"
+              ]
+             },
+             "swp_dep1"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "swp_frac2",
+         {
+          "op": "exp",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "zsrflyr"
+              ]
+             },
+             "swp_dep2"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "So_t",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "!=",
+        "args": [
+         "omask",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "+",
+        "args": [
+         "strm_t",
+         {
+          "op": "apply_expression_template",
+          "args": [],
+          "name": "tkfrz",
+          "bindings": {}
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "K"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "somtp",
+     "rhs": "So_t"
+    },
+    {
+     "lhs": "So_fswpen",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "!=",
+        "args": [
+         "fswpen_connected",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       "swp",
+       {
+        "op": "const",
+        "args": [],
+        "value": 1e+30,
+        "units": "1"
+       }
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "som_init_step0_pet0_n641",
+     "description": "Traced som row (step 0, pet 0, local cell 641; lon 320.6, lat -78.15, a Weddell-sector ocean cell, omask = 1): the first-time branch of docn_datamode_som_advance. So_t = somtp = strm_t + TkFrz = 271.4361 K (the stream value -1.714 degC + 273.15; fresh run, restart_read = .false.), tfreeze = spval, Fioo_q = 0, So_bldepth = 0 (the strm_So_h copy starts at the next call), the So_s/So_u/So_v/So_dhdx/So_dhdy passthroughs, and So_fswpen = spval (the field is not connected in this run). The imported fluxes are NaN on this call (the init call runs before the mediator fills the import state) and are not used by the branch.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_t": -1.7138839801152548,
+      "strm_s": 34.28635737101237,
+      "strm_u": -4.3880003067897634e-05,
+      "strm_v": -6.49969142007952e-05,
+      "strm_dhdx": 0.0,
+      "strm_dhdy": 0.0,
+      "omask": 1.0,
+      "fswpen_connected": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 0.0,
+       "expected": 271.4361160198847,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "somtp",
+       "time": 0.0,
+       "expected": 271.4361160198847,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 1e+30
+      },
+      {
+       "variable": "Fioo_q",
+       "time": 0.0,
+       "expected": 0.0
+      },
+      {
+       "variable": "So_bldepth",
+       "time": 0.0,
+       "expected": 0.0
+      },
+      {
+       "variable": "So_s",
+       "time": 0.0,
+       "expected": 34.28635737101237,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_u",
+       "time": 0.0,
+       "expected": -4.3880003067897634e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_v",
+       "time": 0.0,
+       "expected": -6.49969142007952e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_dhdx",
+       "time": 0.0,
+       "expected": 0.0
+      },
+      {
+       "variable": "So_dhdy",
+       "time": 0.0,
+       "expected": 0.0
+      },
+      {
+       "variable": "So_fswpen",
+       "time": 0.0,
+       "expected": 1e+30
+      }
+     ]
+    }
+   ]
+  },
+  "SomAdvance": {
+   "expression_template_imports": [
+    {
+     "ref": "./cdeps_templates.esm"
+    },
+    {
+     "ref": "../../cryosphere/cice/cice_templates.esm"
+    }
+   ],
+   "variables": {
+    "strm_s": {
+     "type": "parameter",
+     "units": "ppt",
+     "default": 31.336731574197472,
+     "description": "interpolated som-stream surface salinity (the sea_freezing_temperature input after the max(s,0) guard; also the So_s passthrough; psu in the Fortran - spelled ppt, numerically identical, PSS-78 - to match the template units), [ppt]"
+    },
+    "strm_u": {
+     "type": "parameter",
+     "units": "m/s",
+     "default": 0.006706575228283359,
+     "description": "interpolated som-stream zonal current (So_u passthrough), [m/s]"
+    },
+    "strm_v": {
+     "type": "parameter",
+     "units": "m/s",
+     "default": -0.003762134975884852,
+     "description": "interpolated som-stream meridional current (So_v passthrough), [m/s]"
+    },
+    "strm_dhdx": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "interpolated som-stream zonal sea-surface-height gradient (So_dhdx passthrough), [1]"
+    },
+    "strm_dhdy": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "interpolated som-stream meridional sea-surface-height gradient (So_dhdy passthrough), [1]"
+    },
+    "strm_hblt": {
+     "type": "parameter",
+     "units": "m",
+     "default": 39.29764801949421,
+     "description": "interpolated som-stream mixed-layer (boundary-layer) depth h (strm_So_h; the slab thickness; also the So_bldepth passthrough), [m]"
+    },
+    "strm_qbot": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "interpolated som-stream Q-flux qdp (strm_So_qbot; the prescribed deep-ocean heat flux, positive = ocean cooling in the pop_frc convention), [W/m^2]"
+    },
+    "strm_t": {
+     "type": "parameter",
+     "units": "degC",
+     "default": 2.5,
+     "description": "interpolated som-stream surface temperature, unconverted - used only by the land branch of the advance (So_t = strm_So_t passthrough in degC on land; ocean cells ignore it), [degC]"
+    },
+    "omask": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0,
+     "description": "ocean mask/fraction of the cell (the traced points all have omask /= 0; the land advance branch is not traced, a coverage gap: the trace filters to ocean points and the coupled runs mask land cells downstream), [1]"
+    },
+    "Foxx_swnet": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "imported net shortwave at the ocean surface (from the atm via the mediator), [W/m2]"
+    },
+    "Foxx_lwup": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "imported upward longwave at the ocean surface (negative upward), [W/m2]"
+    },
+    "Faxa_lwdn": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "imported downward longwave at the ocean surface, [W/m2]"
+    },
+    "Foxx_sen": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "imported sensible heat flux (positive upward), [W/m2]"
+    },
+    "Foxx_lat": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "imported latent heat flux (positive upward), [W/m2]"
+    },
+    "Fioi_melth": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "imported ice-ocean melt/freeze heat flux (positive = ocean loses heat to ice melt), [W/m2]"
+    },
+    "Faxa_snow": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "imported snow mass flux at the ocean surface (the mediator's merge of the CAM snowc+snowl exports, which CAM writes as precsc*1000 = kg/m2/s liquid-equivalent; the datamode converts it with latice to the latent heat of snowfall), [kg/m2/s]"
+    },
+    "Foxx_rofi": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "imported liquid-runoff mass flux (the rof component's rofi export; connected at ~3.5e-5 kg/m2/s in this run; the datamode converts it with latice to the latent heat of runoff), [kg/m2/s]"
+    },
+    "dt": {
+     "type": "parameter",
+     "units": "s",
+     "default": 3600.0,
+     "description": "coupling timestep (the D-class OCN_NCPL = 24 -> dt = 3600 s; set on the first call from the ESMF clock), [s]"
+    },
+    "T": {
+     "type": "unknown",
+     "units": "K",
+     "description": "the slab-ocean temperature before the freezing clamp - the continuous state of the ODE rho*cp*h*dT/dt = Q_net; the Fortran's somtp-based update is its forward-Euler step (somtp enters the update formula and is clamped into the export). The default is a representative near-freezing ocean temperature (each ODE test supplies the traced chain value as the initial condition), [K]",
+     "default": 271.4
+    },
+    "dTdt": {
+     "type": "unknown",
+     "units": "K/s",
+     "description": "the instantaneous slab tendency Q_net/(cpsw*rhosw*h), [K/s]"
+    },
+    "tfreeze": {
+     "type": "unknown",
+     "units": "K",
+     "description": "freezing temperature tfreeze = shr_frz_freezetemp(strm_s) + TkFrz (share/shr_frz_mod.F90.in, TFREEZE_SALTWATER_OPTION = 'mushy') = sea_freezing_temperature(max(strm_s, 0)) + tkfrz: the CICE-lane sea_freezing_temperature template imported by reference (one law, one template - the only difference from the docn law is the max(s,0) guard, which the Fortran applies inside the function and docn applies at the call site because the stream salinity is not pre-clamped; the template's ppt units are numerically identical to the psu stream salinity), [K]"
+    },
+    "s_nonneg": {
+     "type": "unknown",
+     "units": "ppt",
+     "description": "the nonnegative stream salinity max(strm_s, 0) - the guard shr_frz_freezetemp applies inside the mushy law (share/shr_frz_mod.F90.in:102-103); the cice sea_freezing_temperature template omits it because the CICE import pre-clamps sss (ice_import_export.F90:814-816), so the docn model applies it at the call site, [ppt]"
+    },
+    "So_t": {
+     "type": "unknown",
+     "units": "K",
+     "description": "ocean temperature export: So_t = max(tfreeze, T) on ocean cells (the reset_temp freezing clamp of the datamode = 'SOM' branch), the unconverted stream value strm_t on land (the top-of-advance copy So_t = strm_So_t that the land branch leaves untouched), [K]"
+    },
+    "somtp": {
+     "type": "unknown",
+     "units": "K",
+     "description": "restart temperature somtp = So_t (the post-clamp value the next step's update starts from; the dump chain law somtp(step s) = So_t(step s-1) is honored by the tests' initial conditions), [K]"
+    },
+    "Fioo_q": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "ice-formation/melt-potential heat flux export Fioo_q = (tfreeze - T)*cpsw*rhosw*h/dt evaluated at the pre-clamp temperature (q > 0 = ice formed; q < 0 = the ocean would warm - the export is not clamped), [W/m2]"
+    },
+    "So_bldepth": {
+     "type": "unknown",
+     "units": "m",
+     "description": "boundary-layer depth export = strm_hblt on ocean cells (0 on land), [m]"
+    },
+    "So_s": {
+     "type": "unknown",
+     "units": "ppt",
+     "description": "surface salinity export = strm_s (passthrough; psu in the Fortran, spelled ppt - numerically identical, PSS-78), [ppt]"
+    },
+    "So_u": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "zonal current export = strm_u (passthrough), [m/s]"
+    },
+    "So_v": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "meridional current export = strm_v (passthrough), [m/s]"
+    },
+    "So_dhdx": {
+     "type": "unknown",
+     "units": "1",
+     "description": "zonal sea-surface-height gradient export = strm_dhdx (passthrough), [1]"
+    },
+    "So_dhdy": {
+     "type": "unknown",
+     "units": "1",
+     "description": "meridional sea-surface-height gradient export = strm_dhdy (passthrough), [1]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "So_s",
+     "rhs": "strm_s"
+    },
+    {
+     "lhs": "So_u",
+     "rhs": "strm_u"
+    },
+    {
+     "lhs": "So_v",
+     "rhs": "strm_v"
+    },
+    {
+     "lhs": "So_dhdx",
+     "rhs": "strm_dhdx"
+    },
+    {
+     "lhs": "So_dhdy",
+     "rhs": "strm_dhdy"
+    },
+    {
+     "lhs": "s_nonneg",
+     "rhs": {
+      "op": "max",
+      "args": [
+       "strm_s",
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "ppt"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "tfreeze",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "sea_freezing_temperature",
+        "bindings": {
+         "sss": "s_nonneg"
+        }
+       },
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "tkfrz",
+        "bindings": {}
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "dTdt",
+     "rhs": {
+      "op": "/",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "+",
+            "args": [
+             {
+              "op": "+",
+              "args": [
+               {
+                "op": "+",
+                "args": [
+                 {
+                  "op": "+",
+                  "args": [
+                   {
+                    "op": "+",
+                    "args": [
+                     "Foxx_swnet",
+                     "Foxx_lwup"
+                    ]
+                   },
+                   "Faxa_lwdn"
+                  ]
+                 },
+                 "Foxx_sen"
+                ]
+               },
+               "Foxx_lat"
+              ]
+             },
+             "Fioi_melth"
+            ]
+           },
+           "strm_qbot"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "+",
+            "args": [
+             "Faxa_snow",
+             "Foxx_rofi"
+            ]
+           },
+           {
+            "op": "const",
+            "args": [],
+            "value": 333700.0,
+            "units": "J/kg"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 3996.0,
+            "units": "J/kg/K"
+           },
+           {
+            "op": "const",
+            "args": [],
+            "value": 1026.0,
+            "units": "kg/m^3"
+           }
+          ]
+         },
+         "strm_hblt"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": {
+      "op": "D",
+      "args": [
+       "T"
+      ],
+      "wrt": "t"
+     },
+     "rhs": "dTdt"
+    },
+    {
+     "lhs": "So_t",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "!=",
+        "args": [
+         "omask",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "max",
+        "args": [
+         "tfreeze",
+         "T"
+        ]
+       },
+       "strm_t"
+      ]
+     }
+    },
+    {
+     "lhs": "somtp",
+     "rhs": "So_t"
+    },
+    {
+     "lhs": "Fioo_q",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "!=",
+        "args": [
+         "omask",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "/",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             "tfreeze",
+             "T"
+            ]
+           },
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "const",
+                "args": [],
+                "value": 3996.0,
+                "units": "J/kg/K"
+               },
+               {
+                "op": "const",
+                "args": [],
+                "value": 1026.0,
+                "units": "kg/m^3"
+               }
+              ]
+             },
+             "strm_hblt"
+            ]
+           }
+          ]
+         },
+         "dt"
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "W/m^2"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "So_bldepth",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "!=",
+        "args": [
+         "omask",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       "strm_hblt",
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "m"
+       }
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "som_advance_step1_pet17_n1_clamped",
+     "description": "Traced som row (step 1, pet 17, n 1; lon 2.75, lat -82.1, an Antarctic coastal cell): ice formation. All imported fluxes are 0 (polar-night cell of the first advance), the prescribed Q-flux qbot = -1.778 W/m2 warms the slab, and the raw step T(3600) = 271.3481073 K lands below tfreeze = 271.3994323 K (the mushy law at strm_s = 31.337 psu + TkFrz), so the clamp So_t = max(tfreeze, T) = tfreeze is active and the melt potential Fioo_q = 2297 W/m2 > 0 (ice formed). The dumped somtp (the post-clamp restart temperature) equals So_t; the model reproduces it as the algebraic somtp = So_t (the ODE state T stays pre-clamp). The initial condition T(0) is the previous step's dumped somtp (= So_t of step 0 = strm_t + TkFrz), the chain law the Fortran's update actually consumes.",
+     "time_span": {
+      "start": 0.0,
+      "end": 3600.0
+     },
+     "parameter_overrides": {
+      "strm_s": 31.336731574197472,
+      "strm_u": 0.006706575228283359,
+      "strm_v": -0.003762134975884852,
+      "strm_dhdx": 0.0,
+      "strm_dhdy": 0.0,
+      "strm_hblt": 39.29764801949421,
+      "strm_qbot": -1.7779368661778656,
+      "strm_t": 0.0,
+      "omask": 1.0,
+      "Foxx_swnet": 0.0,
+      "Foxx_lwup": 0.0,
+      "Faxa_lwdn": 0.0,
+      "Foxx_sen": 0.0,
+      "Foxx_lat": 0.0,
+      "Fioi_melth": 0.0,
+      "Faxa_snow": 0.0,
+      "Foxx_rofi": 0.0,
+      "dt": 3600.0
+     },
+     "initial_conditions": {
+      "T": 271.348067573732
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 3600.0,
+       "expected": 271.3994323483793,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "somtp",
+       "time": 3600.0,
+       "expected": 271.3994323483793,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioo_q",
+       "time": 3600.0,
+       "expected": 2297.0278677685524,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 271.3994323483793,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "dTdt",
+       "time": 0.0,
+       "expected": 1.1035116856979504e-08,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_bldepth",
+       "time": 3600.0,
+       "expected": 39.29764801949421,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_s",
+       "time": 0.0,
+       "expected": 31.336731574197472,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_u",
+       "time": 0.0,
+       "expected": 0.006706575228283359,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_v",
+       "time": 0.0,
+       "expected": -0.003762134975884852,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "som_advance_step1_pet4_n1_warming",
+     "description": "Traced som row (step 1, pet 4, n 1; lon 220, lat -74.7, an Antarctic open-ocean cell): strong prescribed cooling. With all imported fluxes 0 and the Q-flux qbot = 34.59 W/m2 (the pop_frc convention: positive qdp cools the slab), the raw step drops T by 8.64e-4 K to 294.5938283 K - still far above tfreeze = 271.1936 K, so no clamp and Fioo_q = -9.37e5 W/m2 (the negative melt potential the mediator consumes as ocean heat content change). Pins the ODE through the unclamped regime with the same chain-law initial condition.",
+     "time_span": {
+      "start": 0.0,
+      "end": 3600.0
+     },
+     "parameter_overrides": {
+      "strm_s": 34.89237055361248,
+      "strm_u": 0.014515290613314639,
+      "strm_v": 0.00049567807143247,
+      "strm_dhdx": 0.0,
+      "strm_dhdy": 0.0,
+      "strm_hblt": 35.151157013007065,
+      "strm_qbot": 34.59084432319228,
+      "strm_t": 0.0,
+      "omask": 1.0,
+      "Foxx_swnet": 0.0,
+      "Foxx_lwup": 0.0,
+      "Faxa_lwdn": 0.0,
+      "Foxx_sen": 0.0,
+      "Foxx_lat": 0.0,
+      "Fioi_melth": 0.0,
+      "Faxa_snow": 0.0,
+      "Foxx_rofi": 0.0,
+      "dt": 3600.0
+     },
+     "initial_conditions": {
+      "T": 294.5946923943147
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 3600.0,
+       "expected": 294.59382831979485,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "somtp",
+       "time": 3600.0,
+       "expected": 294.59382831979485,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioo_q",
+       "time": 3600.0,
+       "expected": -936762.8298267114,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 271.1936220457808,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "dTdt",
+       "time": 0.0,
+       "expected": -2.400206999462245e-07,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_bldepth",
+       "time": 3600.0,
+       "expected": 35.151157013007065,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "som_advance_step6_pet0_n641_full_fluxes",
+     "description": "Traced som row (step 6, pet 0, n 641 - the same Weddell-sector cell as the init test, six steps into the run): the full flux set through the ODE, including the ice-melt import Fioi_melth = -93.3 W/m2 (ocean warming from CICE melt), a small positive swnet, the longwave balance, and the snow+rofi latent term (Faxa_snow = 0, Foxx_rofi = 3.52e-5 kg/m2/s in this run). The net Q_net = -106.98 W/m2 cools the slab by 2.89e-3 K to 271.4266059 K, still above tfreeze = 271.2289 K (no clamp), Fioo_q = -7314.46 W/m2. The mid-chain row also pins the So_u/So_v passthroughs at their step-6 stream values. The Fioo_q assertion allows rel 1e-10 (vs 1e-12 elsewhere): Fioo_q = (tfreeze - T)*cpsw*rhosw*h/dt amplifies the ODE solver's T round-off (~1e-15 relative in T) by cpsw*rhosw*h/dt ~ 3.7e4 - i.e. by |T/(tfreeze - T)| ~ 1.4e3 here - so the solver's T(3600) differs from the Fortran's direct somtp + Q*dt/(cpsw*rhosw*h) arithmetic at ~1.4e-12 relative in Fioo_q (the state assertions stay at 1e-12; the exact-expression evaluation reproduces the dumped value to the bit).",
+     "time_span": {
+      "start": 0.0,
+      "end": 3600.0
+     },
+     "parameter_overrides": {
+      "strm_s": 34.285510857899986,
+      "strm_u": -4.405501840665238e-05,
+      "strm_v": -6.460723140359428e-05,
+      "strm_dhdx": 0.0,
+      "strm_dhdy": 0.0,
+      "strm_hblt": 32.478468100229904,
+      "strm_qbot": 2.5765439073244734,
+      "strm_t": 0.0,
+      "omask": 1.0,
+      "Foxx_swnet": 1.1934346329805514,
+      "Foxx_lwup": -1.8586015463038104,
+      "Faxa_lwdn": 1.3229625581449809,
+      "Foxx_sen": 0.017941229738644125,
+      "Foxx_lat": -0.03585456356332457,
+      "Fioi_melth": -93.30012925547275,
+      "Faxa_snow": 0.0,
+      "Foxx_rofi": 3.519122486932082e-05,
+      "dt": 3600.0
+     },
+     "initial_conditions": {
+      "T": 271.42949815566817
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 3600.0,
+       "expected": 271.42660589698477,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "somtp",
+       "time": 3600.0,
+       "expected": 271.42660589698477,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioo_q",
+       "time": 3600.0,
+       "expected": -7314.456523564177,
+       "tolerance": {
+        "rel": 1e-10
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 271.22885603619466,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "dTdt",
+       "time": 0.0,
+       "expected": -8.034051898329913e-07,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_bldepth",
+       "time": 3600.0,
+       "expected": 32.478468100229904,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_u",
+       "time": 0.0,
+       "expected": -4.405501840665238e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_v",
+       "time": 0.0,
+       "expected": -6.460723140359428e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_s",
+       "time": 0.0,
+       "expected": 34.285510857899986,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
