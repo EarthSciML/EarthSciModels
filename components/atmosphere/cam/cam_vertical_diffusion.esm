@@ -3,31 +3,22 @@
 "metadata": {
  "name": "cam_vertical_diffusion",
  "description": "CAM6 vertical diffusion (dump site vdiff) as a PDE on the EarthSciDiscretizations column grid (stage 2 of the EqESM project): the implicit Euler-backward finite-volume solve of vertical_diffusion_solver.F90 / diffusion_solver.F90 (components/cam/src/atmos_phys/schemes/vertical_diffusion/ of the instrumented cam6_4_212 fork) written as du/dt = d/dz(K du/dz) + tau_damp u + src_u, with the layer field u (zonal wind; v, s, q mirrored) on lev (1 = surface) and the interface coefficient K = interface_diffusivity(kv, dpidz_sq) on lev_nodes. The surface-layer sources src_u/v/s/q and the wind damping are the cam_templates laws surface_layer_source (the pver injection g F / dz[1], diffusion_solver.F90:440, 491-499 for the residual stress, 779 for shflx, 974-975 and 1056-1061 for cflx with the dryfac conversion) and wind_damping_rate (tau_damp = -g ksrf / dz[1] at pver, 0 elsewhere, F90:274-285) with the drag coefficient ksrf = surface_stress_coefficient(taux, tauy, u0, v0, ksrftms) = ksrftms + max(tau/ws, ksrfmin) (F90:232-239; wsmin/ksrfmin are the module parameters F90:42-44). The sources are explicit sources rather than the flux rule's boundary condition because the CLI cannot express them as the BC: the rule's prescribed-flux free names kdudz_bot/kdudz_top cannot be renamed at the import edge (rename reaches only exports; the names are free inside the rule body) and are shared across every firing, so one units-typed declaration carries one value and one unit class, while the four fields' fluxes differ in both (verified: import-rename of kdudz_bot fails with template_import_rename_unknown_name). The diffusion term is lowered by EarthSciDiscretizations' varcoeff_face_laplacian_lev_flux_bc (interface-valued coefficient, no face averaging, layer-centre gradient spacing, prescribed fluxes at both domain faces) -- exactly the CAM finite-volume stencil of linear_1d_operators.F90 (spr/sub/diag, deriv_diag): with the CAM solve's default BoundaryFixedFlux conditions at both ends the prescribed face fluxes are the free names kdudz_bot/kdudz_top, and in this dump window they are zero (taux = tauy = shflux = 0 with CLUBB_SGS, vertical_diffusion.F90:1017-1035, and kvh(1) = 0, dse_top = 0), so the two names are declared units-free after the ysu.esm idiom and shared by all four equations (a units-typed declaration could satisfy only one field). The coordinate is the CAM interface pressure with the sign flipped: ze = -pint reversed, so ze increases upward and esd lev i <-> CAM lev 33-i; dz[i] = pdel(33-i), z_top = ze[NLEV+1], and the interface flux rule's zc/dz come from the grid templates applied to ze. The residual-stress memory is tauresx = tauresx_enter - tauimpx with tauimpx = integral((u-u0)/(g dt), lev, z_sfc, z_top) (diffusion_solver.F90:536-589, taux = tautmsx = taubljx = 0 in the window), the integral lowered by integral_lev_whole over the measure dz; tauimpy mirrors v. ramda = dt/timeres (F90:491-496, am_correction = .false., timeres = 7200 s). The kinetic-energy dissipation dtk = 0.5(u0^2+v0^2) - 0.5(u^2+v^2) enters the s equation as dtk/dt (F90:598-646 do_beljaars branch). Tracer diffusion is a generic q equation with the explicit surface source (the q solve's explicit flux-to-state conversion q1(pver) += dt g cflx / pdel, F90:974-975; the pdel/pdeldry conversion for dry constituents appears as the dryfac parameter, F90:1056-1061). Tests pin the dump rows of cam_vdiff_prof.csv / cam_vdiff_q.csv (steps 1, 2, 48; the site runs with do_iss = do_beljaars = itaures = .true., am_correction = .false., and all kvh/kvm/kvq = 0, so the dumped tendencies are the tau_damp, taures-source and dtk laws only); the nonzero-K operator row is a compiled-Fortran reference (stage1/analysis/cam_vdiff_driver/, linear_1d_operators.F90 verbatim with the CAM gfortran build's -DUSE_CONTIGUOUS=, default fixed-flux boundaries) applying A to the step-1 u0 at K = dpidz_sq (kv = 1 m2/s), reversed to esd order. The s-equation top boundary is a documented gap: CAM's dse solve uses BoundaryFixedLayer(0)/BoundaryData(dse_top) at the top (flux 2 K(1) (dse_top - s(1))/del(1), nonzero only when K(1) > 0) while the rule's shared kdudz_top is zero-flux; the window has kvh(1) = 0 and dse_top = 0 so the two coincide here. All parameters and states are in esd order (reversed from the dump rows).",
- "license": "MIT",
  "tags": [
-  "stage2",
-  "cam",
-  "vertical_diffusion",
-  "pde",
-  "dump-pinned",
-  "esd:column_nonuniform_1d",
-  "esd:varcoeff_face_laplacian_lev_flux_bc"
+  "eqesm:stage2",
+  "model:atmosphere",
+  "physics:vertical_diffusion"
  ],
- "created": "2026-11-24T00:00:00Z",
+ "created": "2026-12-13T00:00:00Z",
  "authors": [
   "EqESM project contributors"
  ],
  "references": [
   {
-   "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CAM6 physics sources of the instrumented cam6_4_212 fork (components/cam/src/) - vertical_diffusion_solver.F90, diffusion_solver.F90, linear_1d_operators.F90 - the reference implementation these components are transcribed from.",
+   "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CAM6 physics sources of the instrumented cam6_4_212 fork (components/cam/src/), the reference implementation these components are transcribed from.",
    "url": "https://github.com/ESCOMP/CESM"
-  },
-  {
-   "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
-   "url": "https://github.com/EarthSciML/EarthSciModels"
   }
  ]
-},
+ },
 "metaparameters": {
  "NLEV": {
   "type": "integer",
@@ -77,7 +68,15 @@
     "shape": [
      "lev"
      ],
-    "description": "zonal wind after the vdiff implicit solve (state%u), esd order (lev 1 = surface = CAM lev 32); dump column u1 of cam_vdiff_prof.csv rows, reversed"
+    "description": "zonal wind after the vdiff implicit solve (state%u), esd order (lev 1 = surface = CAM lev 32); dump column u1 of cam_vdiff_prof.csv rows, reversed.  The default is the reference run's step-1 entry state, a placeholder so the document plans without an initial value (esm-spec 11.4); the stage-3 pilot reseeds it per step",
+    "default": [
+     1.418813430289268, 1.821989658621705, 2.3450054899294184, 2.8488663218424306, 3.2117619336921175, 3.5591567560448185,
+     4.034058594187169, 4.674512907937394, 4.946001742972865, 5.2962672024737465, 3.3988040130833124, 3.5339665817020194,
+     4.021306923395206, 4.3729102638376665, 4.2390870207605005, 2.386571507304945, 0.596798703981576, 1.1986831699513256,
+     4.000750061915931, 6.3443642690380315, 6.38887267816177, 5.884546319839207e-05, 2.8742026224385195e-10, 8.11760687085515e-16,
+     1.7712963947651545e-21, 3.0750274997756505e-27, 4.401531211660759e-33, 3.250702812670074e-39, 1.0198359578029224e-45, 2.0577267759704973e-52,
+     1.9244104698866517e-59, 3.676249032166472e-67
+    ]
     },
    "v": {
     "type": "unknown",
@@ -85,7 +84,15 @@
     "shape": [
      "lev"
      ],
-    "description": "meridional wind after the solve (state%v); dump column v1 reversed"
+    "description": "meridional wind after the solve (state%v); dump column v1 reversed.  The default is the reference run's step-1 entry state, a placeholder (see u).",
+    "default": [
+     5.404623820236974, 6.310454547094066, 6.994126996518428, 7.181782497316116, 6.676532451260701, 6.04197180635534,
+     5.19301131453386, 3.281358030346952, -0.9295124147800242, -5.462468207889116, -8.136688440816727, -8.436225902117142,
+     -7.661705280265053, -7.453402920282828, -7.498466654291726, -7.360980134043813, -8.006150126686007, -8.337333141343398,
+     -7.233194444484647, -5.304268300685342, -3.269084377391446, -3.011019088038629e-05, -1.4706775357583737e-10, -4.1536306806665363e-16,
+     -9.063396520560035e-22, -1.5734345023562052e-27, -2.252181563930316e-33, -1.6633239589798645e-39, -5.218309926148392e-46, -1.0529002685103777e-52,
+     -9.846847727006192e-60, -1.88106767608655e-67
+    ]
     },
    "s": {
     "type": "unknown",
@@ -93,7 +100,15 @@
     "shape": [
      "lev"
      ],
-    "description": "dry static energy after the solve (state%s); dump column s1 reversed"
+    "description": "dry static energy after the solve (state%s); dump column s1 reversed.  The default is the reference run's step-1 entry state, a placeholder (see u).",
+    "default": [
+     312628.99521793926, 313612.3640159418, 313974.70825960184, 314197.57112273894, 314453.70159045624, 314737.67921529844,
+     315139.3088646416, 315814.349563606, 316988.9249309061, 319648.0537169, 324170.9181130199, 328084.1997595133,
+     331210.14153627044, 332986.65185315924, 334320.8829223958, 335403.22004100477, 336507.7781546821, 339000.7250139721,
+     344910.27085095627, 353494.05677008646, 362927.04624387604, 379648.5467979983, 388415.0877778055, 398723.4029272898,
+     411046.0060318936, 424106.36931870837, 437768.29636206443, 454850.8638813471, 481955.9242054399, 520627.7375487072,
+     569305.7289155166, 635395.0168547509
+    ]
     },
    "q": {
     "type": "unknown",
@@ -101,7 +116,15 @@
     "shape": [
      "lev"
      ],
-    "description": "tracer mixing ratio after the solve (state%q); one tracer per test instantiation; dump column q1 of cam_vdiff_q.csv rows reversed"
+    "description": "tracer mixing ratio after the solve (state%q); one tracer per test instantiation; dump column q1 of cam_vdiff_q.csv rows reversed.  The default is the reference run's step-1 DMS entry state, a placeholder (see u).",
+    "default": [
+     7.760009778356402e-16, 3.4682173729984907e-18, 3.864594857241554e-21, 1.1869410750299426e-24, 1.328423177159874e-28, 7.757281584401939e-33,
+     1.0617953935057346e-36, 1e-36, 1e-36, 1e-36, 1e-36, 1e-36,
+     1e-36, 1e-36, 1e-36, 1e-36, 1e-36, 1e-36,
+     1e-36, 1e-36, 1e-36, 1e-36, 1e-36, 1e-36,
+     1e-36, 1e-36, 1e-36, 1e-36, 1e-36, 1e-36,
+     1e-36, 1e-36
+    ]
     },
    "ze": {
     "type": "parameter",
