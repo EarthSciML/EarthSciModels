@@ -2751,6 +2751,50 @@
      {"op": "min", "args": [{"op": "^", "args": [{"op": "/", "args": [{"op": "max", "args": [0.0, {"op": "+", "args": ["h2osoi_liq_1", "h2osoi_ice_1"]}]}, "pondmx_urban"]}, 0.666666666666]}, 1.0]}
     ]}
    ]}
+  },
+  "urban_road_albedo_reduction": {
+   "description": "The two-road to single-road albedo reduction of the urban canyon road (UrbanAlbedoMod.F90:983, 1005-1006, 1125-1126): alpha_road = (1 - wtroad_perv)*alpha_improad + wtroad_perv*alpha_perroad, the pervious-road-fraction-weighted mean of the impervious/pervious road albedos (wtroad_imperv = 1 - wtroad_perv), evaluated per beam and band. The single-road problem is EXACTLY the two-road iteration by linearity, so the .esm feeds the reduced albedo into the mounted UrbanRadiation's closed form.",
+   "params": ["wtroad_perv", "alpha_improad", "alpha_perroad"],
+   "body": {"op": "+", "args": [
+    {"op": "*", "args": [{"op": "-", "args": [1.0, "wtroad_perv"]}, "alpha_improad"]},
+    {"op": "*", "args": ["wtroad_perv", "alpha_perroad"]}
+   ]}
+  },
+  "urban_incident_flux": {
+   "description": "The total incident flux on one canyon surface per unit incident radiation, I = S_net/one_wm2/(1 - alpha) (UrbanAlbedoMod.F90:1123-1138: the reflected/absorbed split of the net_solar multiple-reflection fixed point; the mounted UrbanRadiation's S_net is the surface's absorbed total [W/m2], one_wm2 = 1 W/m2, and the surface albedo alpha gives the absorbed fraction (1 - alpha) of the incident flux).",
+   "params": ["S_net", "one_wm2", "alpha"],
+   "body": {"op": "/", "args": [
+    {"op": "/", "args": ["S_net", "one_wm2"]},
+    {"op": "-", "args": [1.0, "alpha"]}
+   ]}
+  },
+  "urban_sky_reflected": {
+   "description": "The reflected solar of one urban surface per unit incident flux, sref = psi_sky*alpha*I (UrbanAlbedoMod.F90: the net_solar steps (3)/(4), F90:1139-1151 and 1208-1220: of the reflected alpha*I the psi_sky sky-view-factor share leaves the canyon to the sky — vf_sr for the roads, vf_sw for the walls — and the roof reflects directly to the sky with psi_sky = 1 and I the sky flux itself, F90:1316-1317).",
+   "params": ["psi_sky", "alpha", "I"],
+   "body": {"op": "*", "args": ["psi_sky", "alpha", "I"]}
+  },
+  "urban_daylit_absorbed": {
+   "description": "The absorbed solar of one urban surface per unit incident flux, sabs = ifelse(coszen > 0, (1 - alpha)*I, 0) (UrbanAlbedoMod.F90: the coszen > 0 urban filters of F90:225-251 gate all solar work, and the net_solar per-iteration absorbed shares are (1 - alpha)*stot; the roof absorbs (1 - alpha) of the sky flux directly, F90:1318-1319; the sabs init is 0, F90:278-287).",
+   "params": ["coszen", "alpha", "I"],
+   "body": {"op": "ifelse", "args": [
+    {"op": ">", "args": ["coszen", 0.0]},
+    {"op": "*", "args": [{"op": "-", "args": [1.0, "alpha"]}, "I"]},
+    0.0
+   ]}
+  },
+  "urban_albedo_day_night": {
+   "description": "The day/night ground albedo map over the surface axis, albgrd[surface, band] = ifelse(coszen > 0, sref[surface, beam_sel, band], night[surface]) with the direct-beam (beam_sel = 1) or diffuse-beam (beam_sel = 2) slice of the reflected bundle selected by the index's beam argument (UrbanAlbedoMod.F90:443-457: albgrd = sref_*_dir, albgri = sref_*_dif, over the night init values of F90:276-300: roof 1.0, walls/roads their sky view factors); the surface and band axes of the sref/night bundles are iterated by the body's faq, and the per-surface night values are read by index(night, surface).",
+   "params": ["coszen", "sref", "night", "beam_sel"],
+   "body": {"op": "faq",
+    "output_idx": ["surface", "band"],
+    "ranges": {"surface": {"from": "surface"}, "band": {"from": "band"}},
+    "args": ["sref", "coszen", "night"],
+    "expr": {"op": "ifelse", "args": [
+     {"op": ">", "args": ["coszen", 0.0]},
+     {"op": "index", "args": ["sref", "surface", "beam_sel", "band"]},
+     {"op": "index", "args": ["night", "surface"]}
+    ]}
+   }
   }
  }
 }
