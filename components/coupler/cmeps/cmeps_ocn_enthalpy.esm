@@ -1,0 +1,837 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cmeps_ocn_enthalpy",
+  "description": "The enthalpy laws of the CMEPS prep_ocn phase (stage 2 of the EqESM project, part A of the prep-ocn/ice2atm task): the med_phases_prep_ocn_enthalpy_med_computation of med_phases_prep_ocn_mod.F90:254-380, transcribed exactly with the ocean_water_enthalpy_flux / ocean_freezing_enthalpy_flux / ocean_ice_runoff_enthalpy_flux templates of ./cmeps_templates.esm imported by reference. OcnEnthalpy computes the 8 export enthalpy fluxes from the merged exports it consumes (Faxa_rain/Faxa_snow, Foxx_evap/Foxx_rofl/Foxx_rofi and the glc runoff copies Forr_rofl_glc/Forr_rofi_glc, fed by the OcnMerge/OcnMergeCopies mounts of cmeps_prep_ocn.esm through the variable_map edges) and So_t (the aoflux ts, external to the mediator chain, so a parameter of OcnEnthalpy rather than an edge-fed input; the aoflux dump covers only the first 12 traced cells), with the constants tkfrz = 273.15 K, cpsw = 3.996e3 J/kg/K, cpice = 2.11727e3 J/kg/K (shr_const_mod.F90) as named parameters. Pinned against the CICE-coupled pocn run (case C_JRA_t62_cice_pocn_inst, run 12682211, bit-identical to the record run 12649789; dump cmeps_aoflux_pocn.csv + cmeps_prep_ocn.csv of stage1/dumps/cmeps, 576 rows = 24 traced cells x 24 coupling steps; the first 12 cells are the aoflux-traced set with ts, the other 12 are partial-ice cells 43201-43745 without ts). Tests: 3 standalone tests pin the nonzero hsnow/hevap/hrofl/hrofi steps (hrain/hcond are identically zero on the first-12 cells - wherever rain/evap are nonzero tocn <= tkfrz; ts 271.73..275.05 K - and the glc h-fields are zero; exactly-zero pins dropped). Own file with N_STEP 4 so each [step]-shaped law file of the lane carries its own window size (OcnMerge/OcnMergeCopies of cmeps_merge.esm default to 1). The extractor stage1/analysis/extract_cmeps_prep_ocn_rows.py verifies the merge/enthalpy/accum laws over all 576 rows at rel 1e-12 (0 mismatches) and re-checks the committed tests.",
+  "tags": [
+   "eqesm:stage2",
+   "coupler",
+   "cmeps",
+   "prep",
+   "ocn"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CMEPS (Community Mediator for Earth Prediction Systems), ESCOMP/CMEPS (the coupled-mediator sources of the instrumented CESM3 fork) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CMEPS"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ],
+  "license": "MIT"
+ },
+ "metaparameters": {
+  "N_STEP": {
+   "type": "integer",
+   "default": 4,
+   "description": "Number of ocn export steps per coupling window (OCN_NCPL = 6/day, 4-h window, 4 inner steps), the size of the [step] axis, [-]"
+  }
+ },
+ "index_sets": {
+  "step": {
+   "kind": "interval",
+   "size": "N_STEP"
+  }
+ },
+ "models": {
+  "OcnEnthalpy": {
+   "expression_template_imports": [
+    {
+     "ref": "./cmeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "Faxa_rain": {
+     "type": "parameter",
+     "shape": [
+      "step"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "rain on the ocean (the merged Faxa_rain of the OcnMergePocn mount), the hrain flux of F90:262, [kg/m2/s]; identically zero on the first-12 cells"
+    },
+    "Faxa_snow": {
+     "type": "parameter",
+     "shape": [
+      "step"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "snow on the ocean (the merged Faxa_snow of the OcnMergePocn mount), the hsnow flux of F90:263, [kg/m2/s]"
+    },
+    "Forr_rofl_glc": {
+     "type": "parameter",
+     "shape": [
+      "step"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "liquid runoff of the land-ice components (the Forr_rofl_glc copy of the OcnMergePocn mount), the hrofl_glc flux of F90:267, [kg/m2/s]; all-zero field of the traced run"
+    },
+    "Forr_rofi_glc": {
+     "type": "parameter",
+     "shape": [
+      "step"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "frozen runoff of the land-ice components (the Forr_rofi_glc copy of the OcnMergePocn mount), the hrofi_glc flux of F90:270, [kg/m2/s]; all-zero field of the traced run"
+    },
+    "Foxx_evap": {
+     "type": "parameter",
+     "shape": [
+      "step"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "evaporation on the ocean (the merged Foxx_evap of the OcnMergePocn mount, negative upward), the hevap/hcond flux of F90:264-265, [kg/m2/s]"
+    },
+    "Foxx_rofi": {
+     "type": "parameter",
+     "shape": [
+      "step"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "frozen runoff on the ocean (the Foxx_rofi copy of the OcnMergePocn mount), the hrofi flux of F90:269, [kg/m2/s]"
+    },
+    "Foxx_rofl": {
+     "type": "parameter",
+     "shape": [
+      "step"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "liquid runoff on the ocean (the Foxx_rofl copy of the OcnMergePocn mount), the hrofl flux of F90:266, [kg/m2/s]"
+    },
+    "So_t": {
+     "type": "parameter",
+     "shape": [
+      "step"
+     ],
+     "units": "K",
+     "default": 0.0,
+     "description": "ocean surface temperature (FBImp(compocn,compocn) So_t; the aoflux dump ts column of cmeps_aoflux_pocn.csv - the aoflux phase traces the first 12 cells only, so the enthalpy lane lives there), the t of every enthalpy law of F90:254-380, [K]"
+    },
+    "cpice": {
+     "type": "parameter",
+     "units": "J/kg/K",
+     "default": 2117.27,
+     "description": "specific heat of ice, shr_const_cpice (med_constants_mod.F90, from shr_const_mod.F90), the cp of the frozen-runoff laws F90:269-270, [J/kg/K]"
+    },
+    "cpsw": {
+     "type": "parameter",
+     "units": "J/kg/K",
+     "default": 3996.0,
+     "description": "specific heat of seawater, shr_const_cpsw (med_constants_mod.F90, from shr_const_mod.F90), the cp of the water laws F90:262-268, [J/kg/K]"
+    },
+    "tkfrz": {
+     "type": "parameter",
+     "units": "K",
+     "default": 273.15,
+     "description": "seawater freezing temperature, shr_const_tkfrz (med_constants_mod.F90, from shr_const_mod.F90), the reference of the enthalpy laws F90:254-380, [K]"
+    },
+    "Foxx_hcond": {
+     "type": "unknown",
+     "shape": [
+      "step"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "condensation enthalpy flux (F90:265): max(tocn - tkfrz, 0)*max(evap, 0)*cpsw, [W/m2]; identically zero on the first-12 cells (wherever evap is nonzero tocn <= tkfrz)"
+    },
+    "Foxx_hevap": {
+     "type": "unknown",
+     "shape": [
+      "step"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "evaporation enthalpy flux (F90:264): (tocn - tkfrz)*min(evap, 0)*cpsw (evaporation removes the enthalpy of liquid water at tocn; the min keeps only the evaporating branch), [W/m2]"
+    },
+    "Foxx_hrain": {
+     "type": "unknown",
+     "shape": [
+      "step"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "rain enthalpy flux (F90:262): max(tocn - tkfrz, 0)*rain*cpsw, [W/m2]; identically zero on the first-12 cells (rain is 0 on all 288 traced rows)"
+    },
+    "Foxx_hrofi": {
+     "type": "unknown",
+     "shape": [
+      "step"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "frozen-runoff enthalpy flux (F90:269): -10*rofi*cpice (the -10 C bulk temperature assumption for iceberg/land-ice runoff), [W/m2]"
+    },
+    "Foxx_hrofi_glc": {
+     "type": "unknown",
+     "shape": [
+      "step"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "land-ice frozen-runoff enthalpy flux (F90:270): -10*rofi_glc*cpice, [W/m2]; all-zero field of the traced run"
+    },
+    "Foxx_hrofl": {
+     "type": "unknown",
+     "shape": [
+      "step"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "liquid-runoff enthalpy flux (F90:266): max(tocn - tkfrz, 0)*rofl*cpsw, [W/m2]"
+    },
+    "Foxx_hrofl_glc": {
+     "type": "unknown",
+     "shape": [
+      "step"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "land-ice liquid-runoff enthalpy flux (F90:267): max(tocn - tkfrz, 0)*rofl_glc*cpsw, [W/m2]; all-zero field of the traced run"
+    },
+    "Foxx_hsnow": {
+     "type": "unknown",
+     "shape": [
+      "step"
+     ],
+     "units": "W/m^2",
+     "default": 0.0,
+     "description": "snow enthalpy flux (F90:263): min(tocn - tkfrz, 0)*snow*cpsw (snow carries the heat deficit of water at tocn below freezing), [W/m2]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "Foxx_hrain",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ocean_water_enthalpy_flux",
+      "bindings": {
+       "t": "So_t",
+       "flux": "Faxa_rain",
+       "tkfrz": "tkfrz",
+       "cp": "cpsw"
+      }
+     }
+    },
+    {
+     "lhs": "Foxx_hsnow",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ocean_freezing_enthalpy_flux",
+      "bindings": {
+       "t": "So_t",
+       "flux": "Faxa_snow",
+       "tkfrz": "tkfrz",
+       "cp": "cpsw"
+      }
+     }
+    },
+    {
+     "lhs": "Foxx_hevap",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         "So_t",
+         "tkfrz"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "min",
+          "args": [
+           "Foxx_evap",
+           {
+            "op": "const",
+            "args": [],
+            "value": 0.0,
+            "units": "kg/m^2/s"
+           }
+          ]
+         },
+         "cpsw"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Foxx_hcond",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ocean_water_enthalpy_flux",
+      "bindings": {
+       "t": "So_t",
+       "flux": {
+        "op": "max",
+        "args": [
+         "Foxx_evap",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "kg/m^2/s"
+         }
+        ]
+       },
+       "tkfrz": "tkfrz",
+       "cp": "cpsw"
+      }
+     }
+    },
+    {
+     "lhs": "Foxx_hrofl",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ocean_water_enthalpy_flux",
+      "bindings": {
+       "t": "So_t",
+       "flux": "Foxx_rofl",
+       "tkfrz": "tkfrz",
+       "cp": "cpsw"
+      }
+     }
+    },
+    {
+     "lhs": "Foxx_hrofi",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ocean_ice_runoff_enthalpy_flux",
+      "bindings": {
+       "flux": "Foxx_rofi",
+       "cp": "cpice"
+      }
+     }
+    },
+    {
+     "lhs": "Foxx_hrofl_glc",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ocean_water_enthalpy_flux",
+      "bindings": {
+       "t": "So_t",
+       "flux": "Forr_rofl_glc",
+       "tkfrz": "tkfrz",
+       "cp": "cpsw"
+      }
+     }
+    },
+    {
+     "lhs": "Foxx_hrofi_glc",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ocean_ice_runoff_enthalpy_flux",
+      "bindings": {
+       "flux": "Forr_rofi_glc",
+       "cp": "cpice"
+      }
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "pocn_cell42667_window6",
+     "description": "Instantaneous pins of the [step]-shaped OcnEnthalpy laws at the 4 steps of window 6 (steps 18-21) on cell 42667 (69.0S 282.7E, n 7117): So_t = the aoflux ts (273.188/273.188/273.188/271.730 K - the last step drops below tkfrz, so hsnow turns on there) and the merged exports of cmeps_prep_ocn.csv (F_Faxa_snow, F_Foxx_evap, F_Foxx_rofl, F_Foxx_rofi; the glc pair is zero). Pins the nonzero hsnow/hevap/hrofl/hrofi steps (the exactly-zero ones - hsnow at the three above-freezing steps, hrofl at the sub-freezing last step - are dropped); hrain/hcond are identically zero on the first-12 cells (wherever rain/evap are nonzero tocn <= tkfrz) and the glc h-fields are zero - documented and dropped.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "So_t": [
+       273.18797370026306,
+       273.18797370026306,
+       273.18797370026306,
+       271.730297840503
+      ],
+      "Faxa_rain": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "Faxa_snow": [
+       2.0316758516370507e-08,
+       2.2526889260383938e-08,
+       2.4860694914012794e-08,
+       3.023715332160306e-08
+      ],
+      "Foxx_evap": [
+       -1.897144547430906e-07,
+       -2.0810910344838873e-07,
+       -2.5196402017694244e-07,
+       -2.0351526617641557e-07
+      ],
+      "Foxx_rofl": [
+       4.91923120603026e-06,
+       4.91923120603026e-06,
+       4.91923120603026e-06,
+       4.91923120603026e-06
+      ],
+      "Foxx_rofi": [
+       5.579127990960267e-06,
+       5.579127990960267e-06,
+       5.579127990960267e-06,
+       5.579127990960267e-06
+      ],
+      "Forr_rofl_glc": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "Forr_rofi_glc": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "Foxx_hsnow",
+       "time": 0.0,
+       "coords": {
+        "step": 4
+       },
+       "expected": -0.00017153929646341348
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 1
+       },
+       "expected": -2.87878227205915e-05
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 2
+       },
+       "expected": -3.157908017460459e-05
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 3
+       },
+       "expected": -3.823375269240275e-05
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 4
+       },
+       "expected": 0.001154568527273513
+      },
+      {
+       "variable": "Foxx_hrofl",
+       "time": 0.0,
+       "coords": {
+        "step": 1
+       },
+       "expected": 0.0007464584397249689
+      },
+      {
+       "variable": "Foxx_hrofl",
+       "time": 0.0,
+       "coords": {
+        "step": 2
+       },
+       "expected": 0.0007464584397249689
+      },
+      {
+       "variable": "Foxx_hrofl",
+       "time": 0.0,
+       "coords": {
+        "step": 3
+       },
+       "expected": 0.0007464584397249689
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 1
+       },
+       "expected": -0.11812520321420443
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 2
+       },
+       "expected": -0.11812520321420443
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 3
+       },
+       "expected": -0.11812520321420443
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 4
+       },
+       "expected": -0.11812520321420443
+      }
+     ]
+    },
+    {
+     "id": "pocn_cell42665_window6",
+     "description": "Instantaneous pins of the [step]-shaped OcnEnthalpy laws at the 4 steps of window 6 (steps 18-21) on cell 42665 (69.0S 284.0E, n 7115): the snow-enthalpy-rich window - So_t = 273.115/273.115/273.115/271.782 K keeps hsnow nonzero at all four steps (the min(tocn - tkfrz, 0) branch) while Foxx_rofl is zero throughout (its hrofl pins dropped).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "So_t": [
+       273.1150127027952,
+       273.1150127027952,
+       273.1150127027952,
+       271.7820689244245
+      ],
+      "Faxa_rain": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "Faxa_snow": [
+       1.202897951456539e-07,
+       1.1026622628121681e-07,
+       9.868898026932809e-08,
+       1.1081807274240033e-07
+      ],
+      "Foxx_evap": [
+       -1.1239418926942301e-07,
+       -1.2097128482210768e-07,
+       -1.599274512709646e-07,
+       -1.3780593114641176e-07
+      ],
+      "Foxx_rofl": [
+       9.843775548831512e-06,
+       9.843775548831512e-06,
+       9.843775548831512e-06,
+       9.843775548831512e-06
+      ],
+      "Foxx_rofi": [
+       1.116428174068241e-05,
+       1.116428174068241e-05,
+       1.116428174068241e-05,
+       1.116428174068241e-05
+      ],
+      "Forr_rofl_glc": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "Forr_rofi_glc": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "Foxx_hsnow",
+       "time": 0.0,
+       "coords": {
+        "step": 1
+       },
+       "expected": -1.6817624794604934e-05
+      },
+      {
+       "variable": "Foxx_hsnow",
+       "time": 0.0,
+       "coords": {
+        "step": 2
+       },
+       "expected": -1.5416237253285492e-05
+      },
+      {
+       "variable": "Foxx_hsnow",
+       "time": 0.0,
+       "coords": {
+        "step": 3
+       },
+       "expected": -1.379763129134978e-05
+      },
+      {
+       "variable": "Foxx_hsnow",
+       "time": 0.0,
+       "coords": {
+        "step": 4
+       },
+       "expected": -0.0006057595758170968
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 1
+       },
+       "expected": 1.5713746140628138e-05
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 2
+       },
+       "expected": 1.6912903348085872e-05
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 3
+       },
+       "expected": 2.235933535821407e-05
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 4
+       },
+       "expected": 0.0007532820263927134
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 1
+       },
+       "expected": -0.23637798801094645
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 2
+       },
+       "expected": -0.23637798801094645
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 3
+       },
+       "expected": -0.23637798801094645
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 4
+       },
+       "expected": -0.23637798801094645
+      }
+     ]
+    },
+    {
+     "id": "pocn_cell42662_window3",
+     "description": "Instantaneous pins of the [step]-shaped OcnEnthalpy laws at the 4 steps of window 3 (steps 6-9) on cell 42662 (69.0S 286.0E, n 7112): a warmer mid-run cell (So_t = 274.634/274.634/274.634/274.616 K, all above tkfrz) with hevap/hrofl/hrofi nonzero at all four steps (the hsnow min branch is zero and its pins are dropped).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "So_t": [
+       274.6337471154925,
+       274.6337471154925,
+       274.6337471154925,
+       274.6157558309539
+      ],
+      "Faxa_rain": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "Faxa_snow": [
+       4.171454511935921e-10,
+       5.135935223985921e-10,
+       6.571936926115764e-10,
+       6.476087390957423e-10
+      ],
+      "Foxx_evap": [
+       -5.841267670935361e-10,
+       -6.67054241170585e-10,
+       -7.102437663857934e-10,
+       -6.733754018482674e-10
+      ],
+      "Foxx_rofl": [
+       1.9426216904772914e-05,
+       1.9426216904772914e-05,
+       1.9426216904772914e-05,
+       1.9426216904772914e-05
+      ],
+      "Foxx_rofi": [
+       2.490540451776954e-05,
+       2.490540451776954e-05,
+       2.490540451776954e-05,
+       2.490540451776954e-05
+      ],
+      "Forr_rofl_glc": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "Forr_rofi_glc": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 1
+       },
+       "expected": -3.4633188374049923e-06
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 2
+       },
+       "expected": -3.9550002656307726e-06
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 3
+       },
+       "expected": -4.21107327012717e-06
+      },
+      {
+       "variable": "Foxx_hevap",
+       "time": 0.0,
+       "coords": {
+        "step": 4
+       },
+       "expected": -3.9440676710334385e-06
+      },
+      {
+       "variable": "Foxx_hrofl",
+       "time": 0.0,
+       "coords": {
+        "step": 1
+       },
+       "expected": 0.11517907881636578
+      },
+      {
+       "variable": "Foxx_hrofl",
+       "time": 0.0,
+       "coords": {
+        "step": 2
+       },
+       "expected": 0.11517907881636578
+      },
+      {
+       "variable": "Foxx_hrofl",
+       "time": 0.0,
+       "coords": {
+        "step": 3
+       },
+       "expected": 0.11517907881636578
+      },
+      {
+       "variable": "Foxx_hrofl",
+       "time": 0.0,
+       "coords": {
+        "step": 4
+       },
+       "expected": 0.11378246644338018
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 1
+       },
+       "expected": -0.5273146582333792
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 2
+       },
+       "expected": -0.5273146582333792
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 3
+       },
+       "expected": -0.5273146582333792
+      },
+      {
+       "variable": "Foxx_hrofi",
+       "time": 0.0,
+       "coords": {
+        "step": 4
+       },
+       "expected": -0.5273146582333792
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
