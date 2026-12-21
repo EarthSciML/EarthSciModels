@@ -1,0 +1,2313 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "mom6_tracer_advect",
+  "description": "The flux-form tracer advection of the MOM6 ocean dynamics (stage 2 of the EqESM project), following MOM6's Lie operator split x-then-y (advect_tracer, MOM_tracer_advect.F90:55-402 with FIRST_DIRECTION=0): the y pass reconstructs from the X-UPDATED state, so the model is the two successive flux-form updates h_after_x = h - div_uhx*areaT, hT_after_x = h*T - div_ftx*areaT, T_x = hT_after_x/h_after_x and then h_after = h_after_x - div_uhy*areaT, hT_after = hT_after_x - div_fty*areaT, T_after = hT_after/h_after, with the meridional flux ft_y = mom6_cgrid_tracer_flux_y(T_x, vhh_N, h_after_x, mask) reconstructing from the x-updated tracer AND volume (its CFL divides by the x-updated upwind volume h_after_x, exactly the dump's CFL_N) \u2014 the continuous limit is the PDE pair D(h,t) = -(div_uhx + div_uhy)*areaT/dt and D(hT,t) = -(div_ftx + div_fty)*areaT/dt of the flux-form content hT = h*T (the concentration T = hT/h is recovered algebraically; the Rust array evaluator does not lower a time derivative of the product h*T, so the content itself is the state) of the instrumented CESM3-MOM6 run (TRACER_ADVECTION_SCHEME=\"PPM:H3\", tracer m=1 temperature), lowered onto the traced 8x8 subdomain (global T cells i = 5..12, j = 80..87; local (i,j) = (gi-4, gj-79); N_I = N_J = 8, N_K = 2 defaults, with k = 1 and 2 the pinned dump layers) by the EarthSciDiscretizations mom6_cgrid rules (grids/mom6_cgrid/rules/mom6_cgrid_tracer_flux_x/y.esm and mom6_cgrid_div_x/y.esm, branch mom6-tracer-ppm, esm 2.2.0).  The zonal tracer flux ft_x = mom6_cgrid_tracer_flux_x(T, uhh_E, h, mask) is the east-face flux of the tracer law advect_x (MOM_tracer_advect.F90:633-664): the mass flux uhh_E times the PPM parabola integral of the UPWIND cell's tracer reconstruction, the neighbour-bounded Huynh third-order (H3) edge estimates with the PCM replacement at local extrema and masked cells (face mask product mask2dCu(I_up)*mask2dCu(I_up-1), F90:644-647) and the CW84 curvature fix (F90:648-652), reconstructed at F90:589-618; ft_y = mom6_cgrid_tracer_flux_y(T_x, vhh_N, h_after_x, mask) is its meridional mirror (advect_y, F90:666-695) applied to the x-updated state.  The rules reuse the mom6_ppm_face_integral law bound (dy, dt, I_dx) = (1, 1, 1/hprev(upwind)) with the upwind cell's (aR, aL, Tc) as (h_face, h_back, h_0): the tracer CFL = |uhh|/hprev(upwind) of the mass flux, NOT the face-velocity CFL of the continuity rules, and the reconstruction is H3 with no PPM_limit_pos limiter \u2014 the mom6-cgrid-ppm flux rule pair (mom6_cgrid_flux_x/y) therefore does not fit the tracer law (see README-mom6-tracer-advect.md).  div_uhx = D(uhh_E,x) is lowered by mom6_cgrid_div_x, div_uhy = D(vhh_N,y) by mom6_cgrid_div_y, div_ftx = D(ft_x,x), div_fty = D(ft_y,y); the per-step algebraic updates reproduce the Fortran's discrete updates exactly in form (h_after_x/hT_after_x/T_x = the dump's pass-1 h_after/T_after columns; h_after/ft_y/T_after = the dump's pass-2 columns; the y-pass pins sit at (8,82)/(8,83) \\u2014 the interior cell (8,84)'s y pass reads the inter-pass halo-updated tracer at (8,85), which the dump does not provide as an input; see README-mom6-tracer-advect.md), and the dump's tr_step cadence dt = 3600 s enters only the PDE normalization of the continuous limit.",
+  "license": "MIT",
+  "tags": [
+   "stage2",
+   "component:mom6-tracer-advect",
+   "grid:mom6_cgrid",
+   "equation:advection"
+  ],
+  "created": "2026-12-13T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "Adcroft, A., Anderson, W., Balaji, V., Blastoch, A., Bushuk, M., Dufour, C. O., ... & Zhang, R. (2019). The GFDL global ocean and sea ice model OM4.0: Model description and simulation features. Journal of Advances in Modeling Earth Systems, 11(10), 3167-3211.",
+    "doi": "10.1029/2019MS001726"
+   },
+   {
+    "citation": "Colella, P., & Woodward, P. R. (1984). The Piecewise Parabolic Method (PPM) for gas-dynamical simulations. Journal of Computational Physics, 54(1), 174-201.",
+    "doi": "10.1016/0021-9991(84)90143-8"
+   },
+   {
+    "citation": "Huynh, H. T. (1995). Schemes and constraints for advection. In Proceedings of the 15th International Conference on Numerical Methods in Fluid Dynamics (Lecture Notes in Physics, vol 453), pp. 498-503."
+   }
+  ]
+ },
+ "models": {
+  "TracerAdvect": {
+   "expression_template_imports": [
+    {
+     "ref": "${ESD_ROOT}/grids/mom6_cgrid/rules/mom6_cgrid_tracer_flux_x.esm"
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/mom6_cgrid/rules/mom6_cgrid_tracer_flux_y.esm"
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/mom6_cgrid/rules/mom6_cgrid_div_x.esm"
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/mom6_cgrid/rules/mom6_cgrid_div_y.esm"
+    }
+   ],
+   "variables": {
+    "h": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3",
+     "default": 0.0,
+     "description": "cell volume of the pinned layers at substep entry (the dump h0 column), the volume state of the split's first (zonal) update h_after_x = h - div_uhx*areaT; the Fortran's discrete update h_after_x = h0 - (uhh_E - uhh_W) is reproduced by the algebraic h_after_x below, [m^3]"
+    },
+    "T": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "degC",
+     "default": 0.0,
+     "description": "tracer concentration of tracer m = 1 (temperature; the dump T0 column), recovered algebraically as T = hT/h from the flux-form content state (the Rust array evaluator does not lower a time derivative of the product h*T, so the content hT itself is the state; see README-mom6-tracer-advect.md), [degC]"
+    },
+    "hT": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3 degC",
+     "default": 0.0,
+     "description": "the tracer content hT = h*T of the pinned layers (the dump's T0*h0 product at substep entry), the flux-form state of the content update hT_after_x = h*T - div_ftx*areaT, [m^3 degC]"
+    },
+    "ft_x": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3 degC",
+     "default": 0.0,
+     "description": "zonal tracer flux at the east faces, ft_x = mom6_cgrid_tracer_flux_x(T, uhh_E, h, mask), the east-face flux of the PPM:H3 tracer law (advect_x, MOM_tracer_advect.F90:633-664): the mass flux uhh_E times the PPM parabola integral of the upwind cell (uhh_E > 0 upwinds the cell itself, uhh_E < 0 the east neighbour, uhh_E == 0 the trivial zero flux), the H3 reconstruction of F90:589-618 with the PCM replacement at local extrema and masked cells and the CW84 curvature fix, and the mass-flux CFL = |uhh_E|/hprev(upwind); the x pass reads the ENTRY state, so this is the dump's flux_x_E column directly, [m^3 degC per step]"
+    },
+    "ft_y": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3 degC",
+     "default": 0.0,
+     "description": "meridional tracer flux at the north faces, ft_y = mom6_cgrid_tracer_flux_y(T_x, vhh_N, h_after_x, mask), the advect_y mirror (MOM_tracer_advect.F90:666-695) of the zonal law applied to the X-UPDATED state: the reconstruction reads the x-pass tracer T_x and the mass-flux CFL = |vhh_N|/h_after_x(upwind) divides by the x-pass volume (the dump's CFL_N confirms this), so the model reproduces the dump's flux_y_N column \u2014 the Fortran's Lie split, not a simultaneous reconstruction, [m^3 degC per step]"
+    },
+    "div_uhx": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m",
+     "default": 0.0,
+     "description": "the zonal mass-flux divergence div_uhx = D(uhh_E,x) lowered by mom6_cgrid_div_x: (uhh_E(i,j) - uhh_E(i-1,j)) * IareaT(i,j) on the interior cells and uhh_E(1,j) * IareaT(1,j) at the west wall, [m]"
+    },
+    "div_uhy": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m",
+     "default": 0.0,
+     "description": "the meridional mass-flux divergence div_uhy = D(vhh_N,y) lowered by mom6_cgrid_div_y: (vhh_N(i,j) - vhh_N(i,j-1)) * IareaT(i,j) on the interior cells and vhh_N(i,1) * IareaT(i,1) at the south wall, [m]"
+    },
+    "div_ftx": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "degC m",
+     "default": 0.0,
+     "description": "the zonal tracer-flux divergence div_ftx = D(ft_x,x) lowered by mom6_cgrid_div_x, [degC m]"
+    },
+    "div_fty": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "degC m",
+     "default": 0.0,
+     "description": "the meridional tracer-flux divergence div_fty = D(ft_y,y) lowered by mom6_cgrid_div_y, [degC m]"
+    },
+    "h_after_x": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3",
+     "default": 0.0,
+     "description": "the x-pass end volume h_after_x = h - div_uhx*areaT, the algebraic flux-form balance equal to the Fortran's h0 - (uhh_E - uhh_W) (the dump's pass-1 h_after column, pinned at rel 1e-12); the y pass's CFL divides by the upwind value of THIS field, [m^3]"
+    },
+    "T_x": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "degC",
+     "default": 0.0,
+     "description": "the x-pass end tracer T_x = hT_after_x/h_after_x (the dump's pass-1 T_after column, pinned at rel 1e-12), the tracer the y pass reconstructs from, [degC]"
+    },
+    "hT_after_x": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3 degC",
+     "default": 0.0,
+     "description": "the x-pass tracer content hT_after_x = h*T - div_ftx*areaT = h0*T0 - (ft_x(i) - ft_x(i-1)); pinned against the zonal flux-form tracer-content balance of the dump's own x-pass flux columns (a conservation assertion that can fail), [m^3 degC]"
+    },
+    "h_after": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3",
+     "default": 0.0,
+     "description": "the per-step end volume h_after = h_after_x - div_uhy*areaT, the second (meridional) flux-form update of the Lie split, equal to the Fortran's (h0 - (uhh_E - uhh_W)) - (vhh_N - vhh_S) (the dump h_after column of the meridional pass, pinned at rel 1e-12), [m^3]"
+    },
+    "hT_after": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3 degC",
+     "default": 0.0,
+     "description": "the per-step end tracer content hT_after = hT_after_x - div_fty*areaT, the meridional flux-form balance equal to the Fortran's (T0*h0 - (flux_x_E - flux_x_W)) - (flux_y_N - flux_y_S) with the y-pass fluxes built from the x-updated state, [m^3 degC]"
+    },
+    "T_after": {
+     "type": "unknown",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "degC",
+     "default": 0.0,
+     "description": "the per-step end concentration T_after = hT_after/h_after (the dump's T_after column of the meridional pass, pinned at rel 1e-12), [degC]"
+    },
+    "uhh_E": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3",
+     "default": 0.0,
+     "description": "the zonal mass flux through the east faces of the substep (the dump uhh_E column of the zonal pass; the west-face flux uhh_W(i,j) sits at uhh_E(i-1,j) of the same physical face), [m^3 per step]"
+    },
+    "vhh_N": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j",
+      "k"
+     ],
+     "units": "m^3",
+     "default": 0.0,
+     "description": "the meridional mass flux through the north faces of the substep (the dump vhh_N column of the meridional pass; the south-face flux vhh_S(i,j) sits at vhh_N(i,j-1)), [m^3 per step]"
+    },
+    "mask": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "1",
+     "default": 0.0,
+     "description": "the cell mask over the subdomain (1 ocean, 0 land): all traced cells are ocean, the single land cell is (8,81) -> local (4,2), whose mask product with the traced cells zeros the south face of (8,83) exactly as the dump's mask_S column, [1]"
+    },
+    "IareaT": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^-2",
+     "default": 0.0,
+     "description": "the inverse cell area (the dump IareaT column), [m^-2]"
+    },
+    "areaT": {
+     "type": "parameter",
+     "shape": [
+      "i",
+      "j"
+     ],
+     "units": "m^2",
+     "default": 0.0,
+     "description": "the cell area (the dump areaT column; the product IareaT*areaT reproduces the identity to roundoff), [m^2]"
+    },
+    "dt": {
+     "type": "parameter",
+     "units": "s",
+     "default": 3600.0,
+     "description": "the dump's advect_tracer call cadence (13 calls per day, tr_step = 1 at tod = 3600 s); enters only the PDE normalization D(h,t) = -(...)*areaT/dt of the continuous limit \u2014 the per-step algebraic updates above are the discrete fluxes directly, [s]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "T",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "hT",
+       "h"
+      ]
+     }
+    },
+    {
+     "lhs": "ft_x",
+     "rhs": {
+      "op": "mom6_cgrid_tracer_flux_x",
+      "args": [
+       "T",
+       "uhh_E",
+       "h",
+       "mask"
+      ]
+     }
+    },
+    {
+     "lhs": "div_uhx",
+     "rhs": {
+      "op": "D",
+      "args": [
+       "uhh_E"
+      ],
+      "wrt": "x"
+     }
+    },
+    {
+     "lhs": "div_uhy",
+     "rhs": {
+      "op": "D",
+      "args": [
+       "vhh_N"
+      ],
+      "wrt": "y"
+     }
+    },
+    {
+     "lhs": "div_ftx",
+     "rhs": {
+      "op": "D",
+      "args": [
+       "ft_x"
+      ],
+      "wrt": "x"
+     }
+    },
+    {
+     "lhs": "h_after_x",
+     "rhs": {
+      "op": "-",
+      "args": [
+       "h",
+       {
+        "op": "*",
+        "args": [
+         "div_uhx",
+         "areaT"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "hT_after_x",
+     "rhs": {
+      "op": "-",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "h",
+         "T"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "div_ftx",
+         "areaT"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "T_x",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "hT_after_x",
+       "h_after_x"
+      ]
+     }
+    },
+    {
+     "lhs": "ft_y",
+     "rhs": {
+      "op": "mom6_cgrid_tracer_flux_y",
+      "args": [
+       "T_x",
+       "vhh_N",
+       "h_after_x",
+       "mask"
+      ]
+     }
+    },
+    {
+     "lhs": "div_fty",
+     "rhs": {
+      "op": "D",
+      "args": [
+       "ft_y"
+      ],
+      "wrt": "y"
+     }
+    },
+    {
+     "lhs": "h_after",
+     "rhs": {
+      "op": "-",
+      "args": [
+       "h_after_x",
+       {
+        "op": "*",
+        "args": [
+         "div_uhy",
+         "areaT"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "hT_after",
+     "rhs": {
+      "op": "-",
+      "args": [
+       "hT_after_x",
+       {
+        "op": "*",
+        "args": [
+         "div_fty",
+         "areaT"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "T_after",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "hT_after",
+       "h_after"
+      ]
+     }
+    },
+    {
+     "lhs": {
+      "op": "D",
+      "args": [
+       "h"
+      ],
+      "wrt": "t"
+     },
+     "rhs": {
+      "op": "-",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "+",
+            "args": [
+             "div_uhx",
+             "div_uhy"
+            ]
+           },
+           "areaT"
+          ]
+         },
+         "dt"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": {
+      "op": "D",
+      "args": [
+       "hT"
+      ],
+      "wrt": "t"
+     },
+     "rhs": {
+      "op": "-",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "+",
+            "args": [
+             "div_ftx",
+             "div_fty"
+            ]
+           },
+           "areaT"
+          ]
+         },
+         "dt"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "mom6_tracer_advect_step1_call1_instant",
+     "description": "Instantaneous pins (time span 0 to 0, rel 1e-12) of the Lie-split rule-lowered tracer-advection quantities at the pinned cells (local (4,4) = global (8,83), the land-adjacent cell whose south-face mask product 0 fires the PCM branch, and local (4,5) = global (8,84), the interior cell), layers k = 1 and 2 (dump layers 1 and 2), tracer m = 1 (temperature), tr_step = 1, itt = 1 of the tracer-advection dump.  The test state is the dump's substep-entry state (the ICs h and hT = h0*T0) with the substep mass fluxes (uhh_E, vhh_N), the mask, IareaT/areaT and dt = 3600 s; off-traced cells carry h = 1 and hT = 0 (so T = hT/h = 0 is well defined there) except the fabricated halo (8,85) -> local (4,6) with (h, T) = (h0, T0)(8,84) \u2014 the entry halo fill, proven by the dump's flux_x_E(8,84) column: the model's ft_x(4,5) upwinds the halo cell and matches it at rel 1e-12 \u2014 and the land cell (8,81) -> local (4,2) with mask 0 (and the Fortran's land-cell tracer 0, the dump's Tm_N column of (8,82)).  Every expected value is a dump column (or the direct arithmetic combination of same-row dump columns noted below); the extractor never re-implements the flux law.  Direct dump pins: ft_x (the dump's flux_x_E columns, the entry-state zonal pass), h_after_x and T_x (the dump's pass-1 h_after/T_after columns \u2014 the x-updated volume and tracer the y pass reconstructs from), h_after (the dump's pass-2 h_after column), div_uhx ((uhh_E(i,j) - uhh_E(i-1,j)) * IareaT from the dump's own uhh_E columns \u2014 the one kept divergence pin, protecting the mom6_cgrid_div_x lowering and the x-pass identity h_after_x = h - div_uhx*areaT; the div_uhy mirror is unpinned), and ft_y and T_after at the y-pinned cells (4,3) = (8,82) and (4,4) = (8,83) (the dump's pass-2 flux_y_N and T_after columns; the (4,3) pin exercises the PCM-at-land branch of the meridional law \u2014 the south mask product 0 \u2014 and the (4,4) pin the plain H3 branch with a fully traced stencil).  Conservation assertion (can fail): hT_after_x = h0*T0 - (flux_x_E - flux_x_W) computed from the dump's own x-pass flux columns \u2014 the model's hT_after_x = h*T - div_ftx*areaT must reproduce the dump's zonal flux-form content balance.  The extractor's self-checks confirm the dump's own consistency: CFL_N divides by the pass-1 (x-updated) upwind volume, each row's own recorded north-face reconstruction closes its flux, and the dump's two-pass flux-form conservation closes at rel <= 2e-16.  GAP (documented in README-mom6-tracer-advect.md): ft_y and T_after at (4,5) = (8,84) are NOT pinned \u2014 the Fortran's y pass there reconstructs from the inter-pass HALO-UPDATED tracer at (8,85) (the dump's Tp_N(8,84) column, 1.2648...), which differs from the entry halo tracer (T0(8,84) = 1.3547...): the halo fill maps (8,85) from a non-adjacent interior cell, and the model's halo cell \u2014 whose x pass is the identity (no mass flux at the halo) \u2014 cannot hold both values, so the y-pass stencil at (8,84) is not reproducible from dumped inputs.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "initial_conditions": {
+      "h": [
+       [
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1759300934.2730813,
+         1759300934.2730818
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1684364156.1843357,
+         1684364156.1843362
+        ],
+        [
+         1721454030.1990726,
+         1721454030.1990726
+        ],
+        [
+         1759300934.2730815,
+         1759300934.2730818
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1684364156.1843345,
+         1684364156.1843348
+        ],
+        [
+         1721454030.199072,
+         1721454030.199072
+        ],
+        [
+         1759300934.2730818,
+         1759300934.2730815
+        ],
+        [
+         1759300934.2730818,
+         1759300934.2730815
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1721454030.1990712,
+         1721454030.1990712
+        ],
+        [
+         1759300934.2730813,
+         1759300934.273081
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1721454030.1990705,
+         1721454030.1990705
+        ],
+        [
+         1759300934.27308,
+         1759300934.2730803
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1759300934.273081,
+         1759300934.2730806
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ],
+        [
+         1.0,
+         1.0
+        ]
+       ]
+      ],
+      "hT": [
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         2610357686.5109825,
+         2592915701.891424
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         3204855924.034011,
+         3119057617.678808
+        ],
+        [
+         2955984634.366801,
+         2871467136.6852098
+        ],
+        [
+         2633736172.373779,
+         2583343449.1718726
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         2716043793.5451784,
+         2544823445.241143
+        ],
+        [
+         2589471571.5667863,
+         2490826122.2318573
+        ],
+        [
+         2383292725.032591,
+         2358608076.9801517
+        ],
+        [
+         2383292725.032591,
+         2358608076.9801517
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         2483962618.31139,
+         2427847931.842136
+        ],
+        [
+         2445166737.5283136,
+         2352760122.129604
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         2617240815.861197,
+         2455923398.2112904
+        ],
+        [
+         2666981372.418128,
+         2487503767.1624
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         2921821939.245342,
+         2626441917.296414
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ]
+      ]
+     },
+     "parameter_overrides": {
+      "uhh_E": [
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         -1738624.0320302085,
+         -787163.7553984091
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         -4248402.5085195815,
+         -1194814.8290874052
+        ],
+        [
+         -3442148.8135218234,
+         -1118536.4227484164
+        ],
+        [
+         -2876984.523744549,
+         -1015900.5398871393
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         -4126962.6023832746,
+         -553326.3171325711
+        ],
+        [
+         -3720109.231559351,
+         -860542.471066233
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         -6488570.891405551,
+         -622019.3753409088
+        ],
+        [
+         -5366642.380168584,
+         -806559.0526175693
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         -7761245.801815606,
+         -970404.4534724894
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "vhh_N": [
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         1242607.5891310903,
+         9888.478347160915
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         238770.927605709,
+         -80570.99850882374
+        ],
+        [
+         718581.0885646812,
+         -957.8505006717196
+        ],
+        [
+         1179401.328283694,
+         3271.89023328083
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         399344.1021646458,
+         68963.84938457407
+        ],
+        [
+         556007.621388952,
+         125976.78294482859
+        ],
+        [
+         1092991.3427335229,
+         98450.16910123377
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         149340.9801004131,
+         -113418.02657505308
+        ],
+        [
+         924972.3466069484,
+         59054.70051957838
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         411204.0820348903,
+         -172811.71626097476
+        ],
+        [
+         508800.0661828921,
+         -128412.94099601227
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         1314217.461866267,
+         146186.9943648103
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ],
+       [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ]
+      ],
+      "mask": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "IareaT": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.4522606797178857e-09,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.4522606797178857e-09,
+        1.4522606797178857e-09,
+        1.4522606797178857e-09,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.4522606797178857e-09,
+        1.4522606797178857e-09,
+        1.4522606797178857e-09,
+        1.4522606797178857e-09,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.4522606797178857e-09,
+        1.4522606797178857e-09,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.4522606797178857e-09,
+        1.4522606797178857e-09,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.4522606797178857e-09,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "areaT": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        688581612.0796293,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        688581612.0796293,
+        688581612.0796293,
+        688581612.0796293,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        688581612.0796293,
+        688581612.0796293,
+        688581612.0796293,
+        688581612.0796293,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        688581612.0796293,
+        688581612.0796293,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        688581612.0796293,
+        688581612.0796293,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        688581612.0796293,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "dt": 3600.0
+     },
+     "assertions": [
+      {
+       "variable": "ft_x",
+       "time": 0.0,
+       "expected": -5954977.973070638,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "div_uhx",
+       "time": 0.0,
+       "expected": -0.0009945281384921118,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_after_x",
+       "time": 0.0,
+       "expected": 1722138843.9879334,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "T_x",
+       "time": 0.0,
+       "expected": 1.503926376102393,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_after",
+       "time": 0.0,
+       "expected": 1721982180.468709,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "ft_y",
+       "time": 0.0,
+       "expected": 798486.8347840314,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "T_after",
+       "time": 0.0,
+       "expected": 1.5039734541107654,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hT_after_x",
+       "time": 0.0,
+       "expected": 2589970030.7839375,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "ft_x",
+       "time": 0.0,
+       "expected": -5048753.08331213,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "div_uhx",
+       "time": 0.0,
+       "expected": -0.001224436861258068,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_after_x",
+       "time": 0.0,
+       "expected": 1760144058.9808965,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "T_x",
+       "time": 0.0,
+       "expected": 1.3546868892660966,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_after",
+       "time": 0.0,
+       "expected": 1759607075.259552,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "ft_y",
+       "time": 0.0,
+       "expected": 643943.9275591286,
+       "coords": {
+        "i": 4,
+        "j": 3,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "T_after",
+       "time": 0.0,
+       "expected": 1.6125039134636743,
+       "coords": {
+        "i": 4,
+        "j": 3,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hT_after_x",
+       "time": 0.0,
+       "expected": 2384444079.9210315,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 1
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "ft_x",
+       "time": 0.0,
+       "expected": -780382.2414757058,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "div_uhx",
+       "time": 0.0,
+       "expected": 0.0008208324121650854,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_after_x",
+       "time": 0.0,
+       "expected": 1720888820.093456,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "T_x",
+       "time": 0.0,
+       "expected": 1.4468722603012893,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_after",
+       "time": 0.0,
+       "expected": 1720831807.1598957,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "ft_y",
+       "time": 0.0,
+       "expected": 176468.78264371085,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "T_after",
+       "time": 0.0,
+       "expected": 1.4468781968241693,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hT_after_x",
+       "time": 0.0,
+       "expected": 2489906296.855838,
+       "coords": {
+        "i": 4,
+        "j": 4,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "ft_x",
+       "time": 0.0,
+       "expected": -1150826.4276344848,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "div_uhx",
+       "time": 0.0,
+       "expected": 0.0002256204146255075,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_after_x",
+       "time": 0.0,
+       "expected": 1759145576.2042606,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "T_x",
+       "time": 0.0,
+       "expected": 1.3406452652976968,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "h_after",
+       "time": 0.0,
+       "expected": 1759173102.8181043,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "ft_y",
+       "time": 0.0,
+       "expected": 104194.10799236725,
+       "coords": {
+        "i": 4,
+        "j": 3,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "T_after",
+       "time": 0.0,
+       "expected": 1.5108511041971147,
+       "coords": {
+        "i": 4,
+        "j": 3,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      },
+      {
+       "variable": "hT_after_x",
+       "time": 0.0,
+       "expected": 2358390187.7076306,
+       "coords": {
+        "i": 4,
+        "j": 5,
+        "k": 2
+       },
+       "tolerance": {
+        "rel": 1e-12,
+        "abs": 0.0
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
