@@ -1,0 +1,1440 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cam_taumol_templates",
+  "description": "The pointwise absorption-coefficient and continuum laws of the RRTMG SW taumol_sw band routines (rrtmg_sw_taumol.f90 of the instrumented cam6_4_212 fork), factored out of the per-band equations of cam_rrtmg_gasoptics.esm so that each law shape is written once and the band models read as the Fortran loops they transcribe. The library carries (a) sw_abs8, the 8-term bilinear interpolation of an absorption table over the pressure/temperature reference rows ind0/ind1 with the species-fraction split fs (rrtmg_sw_taumol.f90:262-271): fac000*tab(ind0) + fac100*tab(ind0+1) + fac010*tab(ind0+stride) + fac110*tab(ind0+stride+1) + fac001*tab(ind1) + fac101*tab(ind1+1) + fac011*tab(ind1+stride) + fac111*tab(ind1+stride+1) with fac000 = (1-fs)*fac00, fac100 = fs*fac00, fac010 = (1-fs)*fac10, fac110 = fs*fac10, fac001 = (1-fs)*fac01, fac101 = fs*fac01, fac011 = (1-fs)*fac11, fac111 = fs*fac11 (stride is the band's nspa/nspb: 9 in the lower loop, 5 in the upper-loop o3/o2/h2o-co2 bands 17/21/28); (b) sw_abs4, the 4-term single-reference-row interpolation fac00*tab(ind0) + fac10*tab(ind0+1) + fac01*tab(ind1) + fac11*tab(ind1+1) (rrtmg_sw_taumol.f90:284-287 and passim); (c) sw_cont, the water-vapour self/foreign continuum term colh2o*(selffac*(selfref(inds) + selffrac*(selfref(inds+1) - selfref(inds))) + forfac*(forref(indf) + forfrac*(forref(indf+1) - forref(indf)))) of the lower loop (rrtmg_sw_taumol.f90:272-276); and (d) sw_forcont, the foreign-only continuum term colh2o*forfac*(forref(indf) + forfrac*(forref(indf+1) - forref(indf))) of the upper loops of bands 17/21 (rrtmg_sw_taumol.f90:424-426, 833-835). All four laws are pointwise in the g-point index ig and read their tables at the caller-supplied 1-based row indices ind0/ind1/inds/indf exactly as the Fortran does (the tables and index sets of the esm are 1-based, so no -1 shifts appear; the out-of-bounds rows that the Fortran's loop bounds exclude are never read because the consuming faq nodes of cam_rrtmg_gasoptics.esm exclude those (k, g) tuples by filter).",
+  "tags": [
+   "eqesm:stage2",
+   "model:atmosphere",
+   "physics:radiative_transfer"
+  ],
+  "created": "2026-12-13T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CAM6 physics sources of the instrumented cam6_4_212 fork (components/cam/src/), the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   }
+  ]
+ },
+ "expression_templates": {
+  "sw_abs8": {
+   "description": "The 8-term absorption-coefficient interpolation of the taumol lower loop and of the upper loops of bands 17/21/28 (rrtmg_sw_taumol.f90:262-271): fac000*tab(ind0) + fac100*tab(ind0+1) + fac010*tab(ind0+stride) + fac110*tab(ind0+stride+1) + fac001*tab(ind1) + fac101*tab(ind1+1) + fac011*tab(ind1+stride) + fac111*tab(ind1+stride+1), where the eight fac* factors are the species-split pressure/temperature factors of the Fortran locals: fac000 = (1-fs)*fac00, fac100 = fs*fac00, fac010 = (1-fs)*fac10, fac110 = fs*fac10, fac001 = (1-fs)*fac01, fac101 = fs*fac01, fac011 = (1-fs)*fac11, fac111 = fs*fac11 (rrtmg_sw_taumol.f90:259-266; fs = mod(specmult,1), fac00..fac11 from setcoef). tab is the band absorption table (absa of the lower loop, absb of the upper), ind0/ind1 the 1-based row of the jp/jt and jp+1/jt1 references plus the species column js, stride the band's nspa (9 lower) or nspb (5 upper in bands 17/21/28), and ig the g-point. The rows ind0+stride+1/ind1+stride+1 are the largest reads and stay inside the table exactly because the consuming faq filters the layer loop to the range the Fortran loop covers.",
+   "params": [
+    "tab",
+    "ind0",
+    "ind1",
+    "fs",
+    "f00",
+    "f10",
+    "f01",
+    "f11",
+    "ig",
+    "stride"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         1.0,
+         "fs"
+        ]
+       },
+       "f00",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         "ind0",
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "fs",
+       "f00",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         {
+          "op": "+",
+          "args": [
+           "ind0",
+           1.0
+          ]
+         },
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         1.0,
+         "fs"
+        ]
+       },
+       "f10",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         {
+          "op": "+",
+          "args": [
+           "ind0",
+           "stride"
+          ]
+         },
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "fs",
+       "f10",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         {
+          "op": "+",
+          "args": [
+           "ind0",
+           {
+            "op": "+",
+            "args": [
+             "stride",
+             1.0
+            ]
+           }
+          ]
+         },
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         1.0,
+         "fs"
+        ]
+       },
+       "f01",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         "ind1",
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "fs",
+       "f01",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         {
+          "op": "+",
+          "args": [
+           "ind1",
+           1.0
+          ]
+         },
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         1.0,
+         "fs"
+        ]
+       },
+       "f11",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         {
+          "op": "+",
+          "args": [
+           "ind1",
+           "stride"
+          ]
+         },
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "fs",
+       "f11",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         {
+          "op": "+",
+          "args": [
+           "ind1",
+           {
+            "op": "+",
+            "args": [
+             "stride",
+             1.0
+            ]
+           }
+          ]
+         },
+         "ig"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "sw_abs4": {
+   "description": "The 4-term absorption-coefficient interpolation of the single-species loops (rrtmg_sw_taumol.f90:284-287, 330-333, 390-393, 600-603, 665-668, 905-908, 975-978, 1094-1097, 1160-1163, 1470-1473): fac00*tab(ind0) + fac10*tab(ind0+1) + fac01*tab(ind1) + fac11*tab(ind1+1), with tab the band absorption table (absa lower, absb upper), ind0/ind1 the 1-based rows of the jp/jt and jp+1/jt1 references (the +1 species column of the 8-term law is the fixed first column here), fac00..fac11 the setcoef interpolation factors, and ig the g-point.",
+   "params": [
+    "tab",
+    "ind0",
+    "ind1",
+    "f00",
+    "f10",
+    "f01",
+    "f11",
+    "ig"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "f00",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         "ind0",
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "f10",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         {
+          "op": "+",
+          "args": [
+           "ind0",
+           1.0
+          ]
+         },
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "f01",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         "ind1",
+         "ig"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "*",
+      "args": [
+       "f11",
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         {
+          "op": "+",
+          "args": [
+           "ind1",
+           1.0
+          ]
+         },
+         "ig"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "sw_cont": {
+   "description": "The water-vapour self/foreign continuum of the taumol lower loop (rrtmg_sw_taumol.f90:272-276): colh2o*(selffac*(selfref(inds) + selffrac*(selfref(inds+1) - selfref(inds))) + forfac*(forref(indf) + forfrac*(forref(indf+1) - forref(indf)))), with the self/foreign reference tables read at the 1-based temperature indices inds = indself and indf = indfor of the layer (1..9 and 1..2 below laytrop; the rows inds+1/indf+1 are the upper neighbours, in range because the selfref/forref tables carry the extra row). Only the lower-loop layers read it: the consuming faq's filter excludes the upper layers, where indself = 0 would be out of range.",
+   "params": [
+    "h2o",
+    "selffac",
+    "selffrac",
+    "inds",
+    "forfac",
+    "forfrac",
+    "indf",
+    "selfref",
+    "forref",
+    "ig"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     "h2o",
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "selffac",
+         {
+          "op": "+",
+          "args": [
+           {
+            "op": "index",
+            "args": [
+             "selfref",
+             "inds",
+             "ig"
+            ]
+           },
+           {
+            "op": "*",
+            "args": [
+             "selffrac",
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "index",
+                "args": [
+                 "selfref",
+                 {
+                  "op": "+",
+                  "args": [
+                   "inds",
+                   1.0
+                  ]
+                 },
+                 "ig"
+                ]
+               },
+               {
+                "op": "index",
+                "args": [
+                 "selfref",
+                 "inds",
+                 "ig"
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "forfac",
+         {
+          "op": "+",
+          "args": [
+           {
+            "op": "index",
+            "args": [
+             "forref",
+             "indf",
+             "ig"
+            ]
+           },
+           {
+            "op": "*",
+            "args": [
+             "forfrac",
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "index",
+                "args": [
+                 "forref",
+                 {
+                  "op": "+",
+                  "args": [
+                   "indf",
+                   1.0
+                  ]
+                 },
+                 "ig"
+                ]
+               },
+               {
+                "op": "index",
+                "args": [
+                 "forref",
+                 "indf",
+                 "ig"
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "sw_forcont": {
+   "description": "The foreign-only water-vapour continuum of the upper loops of bands 17 and 21 (rrtmg_sw_taumol.f90:424-426, 833-835): colh2o*forfac*(forref(indf) + forfrac*(forref(indf+1) - forref(indf))), read at the 1-based foreign temperature index indf = indfor = 3 of the upper layers (in range because the forref tables of bands 17/21 carry 4 rows).",
+   "params": [
+    "h2o",
+    "forfac",
+    "forfrac",
+    "indf",
+    "forref",
+    "ig"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     "h2o",
+     {
+      "op": "*",
+      "args": [
+       "forfac",
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "index",
+          "args": [
+           "forref",
+           "indf",
+           "ig"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "forfrac",
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "index",
+              "args": [
+               "forref",
+               {
+                "op": "+",
+                "args": [
+                 "indf",
+                 1.0
+                ]
+               },
+               "ig"
+              ]
+             },
+             {
+              "op": "index",
+              "args": [
+               "forref",
+               "indf",
+               "ig"
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "sw_row": {
+   "description": "The 1-based k-table row of one pressure/temperature reference corner: row(p, t, js, stride, shift) = ((p - shift)*5 + (t - 1))*stride + js. The four row picks of every taumol band are this one shape with the FORTRAN corner constants: the lower-loop absa rows ind0 = ((jp-1)*5+(jt-1))*nspa + js (shift 1, t = jt) and ind1 = (jp*5+(jt1-1))*nspa + js (shift 0, t = jt1), and the upper-loop absb rows ind0 = ((jp-13)*5+(jt-1))*nspb + js (shift 13, t = jt) and ind1 = ((jp-12)*5+(jt1-1))*nspb + js (shift 12, t = jt1) (rrtmg_sw_taumol.f90:263-264, 282-283, 377-378, 425-426, 500-501, 532-533). p is the jp/jp+1 reference-pressure index, t the jt/jt1 reference-temperature index, js the species column of the 8-term law (1 for the single-column upper loops), stride the band's nspa (9) or nspb (1 or 5), and shift the FORTRAN corner constant; the result is read 1-based exactly as the Fortran does.",
+   "params": [
+    "p",
+    "t",
+    "js",
+    "stride",
+    "shift"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             "p",
+             "shift"
+            ]
+           },
+           5.0
+          ]
+         },
+         {
+          "op": "-",
+          "args": [
+           "t",
+           1.0
+          ]
+         }
+        ]
+       },
+       "stride"
+      ]
+     },
+     "js"
+    ]
+   }
+  },
+  "sw_binary_js": {
+   "description": "The species column of the 8-term binary-mixture law: js = 1 + int(nmult*min(specmult, oneminus)) with oneminus = 1 - 1e-6 (rrtmg_sw_taumol.f90:255-259: speccomb = colh2o + strrat*colb, specparm = colh2o/speccomb clipped to oneminus, specmult = 8*specparm, js = 1 + int(specmult)).  The caller binds specmult to the band's sw_specmult ratio colA/(colA + strrat*colB) and nmult to the species-column count (8 in the lower loops of bands 16, 17, 18, 19, 21, 22, 24, 28, 4 in the upper loops of bands 17/21/28, rrtmg_sw_taumol.f90:414, 811, 1375); the clipped product is the Fortran's specmult and the ratio itself is factored into the band's specmult* intermediate because js and fs share it.",
+   "params": [
+    "specmult",
+    "nmult"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     1.0,
+     {
+      "op": "floor",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "nmult",
+         {
+          "op": "min",
+          "args": [
+           "specmult",
+           0.999999
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "sw_binary_fs": {
+   "description": "The species fraction of the 8-term binary-mixture law: fs = mod(specmult, 1) = specmult - int(specmult) with specmult = nmult*min(specmult, oneminus) as in sw_binary_js (rrtmg_sw_taumol.f90:258-260: fs = mod(specmult, 1._r8)); the fractional part that splits the fac* factors of sw_abs8 and interpolates the solar source function sfluxref(ig, js) + fs*(sfluxref(ig, js+1) - sfluxref(ig, js)).  Applied together with sw_binary_js in the lower loop of the 8-term bands (16, 17, 18, 19, 21, 22, 24, 28) and the upper loops of bands 17/21/28, with specmult bound to the band's sw_specmult ratio as in sw_binary_js.",
+   "params": [
+    "specmult",
+    "nmult"
+   ],
+   "body": {
+    "op": "-",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "nmult",
+       {
+        "op": "min",
+        "args": [
+         "specmult",
+         0.999999
+        ]
+       }
+      ]
+     },
+     {
+      "op": "floor",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "nmult",
+         {
+          "op": "min",
+          "args": [
+           "specmult",
+           0.999999
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "sw_solar_crossing": {
+   "description": "The solar-layer crossing predicate of the sfluxzen assignment: 1 at the layer whose reference-pressure index crosses layreffr, jp[k] < layreffr <= jp[k-1], written over the two caller-supplied reference-pressure-index reads jp_lo = jp[k] and jp_hi = jp[max(k-1, 1)] (rrtmg_sw_taumol.f90:315, 410, 485, 581, 679, 761, 885, 986, 1056, 1155, 1285, 1371: the upper-loop test jp(lay-1) < layreffr <= jp(lay) with laysolfr = lay, the lower-loop test jp(lay) < layreffr <= jp(lay+1) with laysolfr = min(lay+1, laytrop), both the same crossing layer in the dump's top-down k).  Applied once per band inside a faq over the full k axis (the shared jp_hi_clamp = jp[max(k-1, 1)] keeps the k = 1 read in bounds) into a shared solar_crossing* intermediate that both the sfluxzen*_count sum and the sfluxzen* interpolation faq read: the upper-loop bands 17/28 at k+1 over k = 1..11, the lower-loop bands 18/19/21/22/24 at k over k = 12..33 (entries outside those ranges are computed but never read).",
+   "params": [
+    "jp_lo",
+    "jp_hi",
+    "layreffr"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": "<",
+      "args": [
+       "jp_lo",
+       "layreffr"
+      ]
+     },
+     {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">=",
+        "args": [
+         "jp_hi",
+         "layreffr"
+        ]
+       },
+       1.0,
+       0.0
+      ]
+     },
+     0.0
+    ]
+   }
+  },
+  "lw_minor": {
+   "description": "The minor-gas absorption-coefficient row interpolation of the LW taumol band loops (rrtmg_lw_taumol.f90:336-337, 364-365 and passim): scale*(tab(indm) + frac*(tab(indm+1) - tab(indm))), the same linear-in-temperature row interpolation shape as the self/foreign continuum but on the band minor-gas table (ka_m* below laytrop, kb_m* above) at the 1-based minor temperature index indm = indminor of the layer (1..18; the rows indm+1 stay in range because the ka_m*/kb_m* tables carry 19 rows), with scale the minor-gas column scale of the layer (scaleminor*colA of the co2/n2o/o3/o2 bands, scalen2 = colbrd*scaleminorn2 of the n2 bands) and frac = minorfrac.  Applied once per minor-gas species per loop; the taumol bands without a minor gas omit it.",
+   "params": [
+    "scale",
+    "frac",
+    "indm",
+    "tab",
+    "ig"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     "scale",
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "index",
+        "args": [
+         "tab",
+         "indm",
+         "ig"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "frac",
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "index",
+            "args": [
+             "tab",
+             {
+              "op": "+",
+              "args": [
+               "indm",
+               1.0
+              ]
+             },
+             "ig"
+            ]
+           },
+           {
+            "op": "index",
+            "args": [
+             "tab",
+             "indm",
+             "ig"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_plog": {
+   "description": "The layer log-pressure plog = ln(pavel) of the setcoef layer loop, identical in setcoef_sw (rrtmg_sw_setcoef.f90:149) and setcoef_lw (rrtmg_lw_setcoef.f90:236).  The shared setcoef core of the two kernels: applied once per model with the model's own pavel field.",
+   "params": [
+    "pavel"
+   ],
+   "body": {
+    "op": "log",
+    "args": [
+     {
+      "op": "/",
+      "args": [
+       "pavel",
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "hPa"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_jp": {
+   "description": "The reference-pressure index jp = clamp(int(36 - 5*(plog + 0.04)), 1, 58) (rrtmg_sw_setcoef.f90:150-155 / rrtmg_lw_setcoef.f90:237-242): the shared pressure-index law of the setcoef core.",
+   "params": [
+    "plog"
+   ],
+   "body": {
+    "op": "min",
+    "args": [
+     58.0,
+     {
+      "op": "max",
+      "args": [
+       1.0,
+       {
+        "op": "floor",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           36.0,
+           {
+            "op": "*",
+            "args": [
+             5.0,
+             {
+              "op": "+",
+              "args": [
+               "plog",
+               0.04
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_fp": {
+   "description": "The log-pressure interpolation fraction fp = clamp(5*(preflog(jp) - plog), -2, 3) (rrtmg_sw_setcoef.f90:157 / rrtmg_lw_setcoef.f90:244): the shared pressure-fraction law of the setcoef core, read at the caller-supplied reference-pressure index jp.",
+   "params": [
+    "plog",
+    "jp",
+    "preflog"
+   ],
+   "body": {
+    "op": "min",
+    "args": [
+     3.0,
+     {
+      "op": "max",
+      "args": [
+       -2.0,
+       {
+        "op": "*",
+        "args": [
+         5.0,
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "index",
+            "args": [
+             "preflog",
+             "jp"
+            ]
+           },
+           "plog"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_jt": {
+   "description": "The reference-temperature index jt = clamp(int(3 + (tavel - tref(jref))/15), 1, 4) at a reference-pressure index jref (rrtmg_sw_setcoef.f90:167-172 / rrtmg_lw_setcoef.f90:247-252): the shared temperature-index law of the setcoef core, applied twice per model — at jref = jp for jt and at jref = jp + 1 for jt1.",
+   "params": [
+    "tavel",
+    "jref",
+    "tref"
+   ],
+   "body": {
+    "op": "min",
+    "args": [
+     4.0,
+     {
+      "op": "max",
+      "args": [
+       1.0,
+       {
+        "op": "floor",
+        "args": [
+         {
+          "op": "+",
+          "args": [
+           3.0,
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "tavel",
+               {
+                "op": "index",
+                "args": [
+                 "tref",
+                 "jref"
+                ]
+               }
+              ]
+             },
+             {
+              "op": "const",
+              "args": [],
+              "value": 15.0,
+              "units": "K"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_ft": {
+   "description": "The temperature interpolation fraction ft = clamp((tavel - tref(jref))/15 - (jt - 3), -2, 3) at a reference-pressure index jref (rrtmg_sw_setcoef.f90:173 / rrtmg_lw_setcoef.f90:253): the shared temperature-fraction law of the setcoef core, applied twice per model — at jref = jp with jt for ft and at jref = jp + 1 with jt1 for ft1.",
+   "params": [
+    "tavel",
+    "jref",
+    "jt",
+    "tref"
+   ],
+   "body": {
+    "op": "min",
+    "args": [
+     3.0,
+     {
+      "op": "max",
+      "args": [
+       -2.0,
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             "tavel",
+             {
+              "op": "index",
+              "args": [
+               "tref",
+               "jref"
+              ]
+             }
+            ]
+           },
+           {
+            "op": "const",
+            "args": [],
+            "value": 15.0,
+            "units": "K"
+           }
+          ]
+         },
+         {
+          "op": "-",
+          "args": [
+           "jt",
+           3.0
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_water": {
+   "description": "The water-vapour mixing ratio water = wkl1/coldry of the setcoef layer loop (rrtmg_sw_setcoef.f90:182 / rrtmg_lw_setcoef.f90:262): a shared scalar law of the setcoef core.",
+   "params": [
+    "wkl1",
+    "coldry"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     "wkl1",
+     "coldry"
+    ]
+   }
+  },
+  "setcoef_scalefac": {
+   "description": "scalefac = pavel*(296 K/1013 hPa)/tavel, the stpfac pressure/temperature scaling of the continuum factors (rrtmg_sw_setcoef.f90:131, 183 / rrtmg_lw_setcoef.f90:263): a shared scalar law of the setcoef core.",
+   "params": [
+    "pavel",
+    "tavel"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       "pavel",
+       {
+        "op": "/",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 296.0,
+          "units": "K"
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 1013.0,
+          "units": "hPa"
+         }
+        ]
+       }
+      ]
+     },
+     "tavel"
+    ]
+   }
+  },
+  "setcoef_compfp": {
+   "description": "compfp = 1 - fp, the complementary pressure fraction of the interpolation factor set (rrtmg_sw_setcoef.f90:276 / rrtmg_lw_setcoef.f90:381): a shared law of the setcoef core.",
+   "params": [
+    "fp"
+   ],
+   "body": {
+    "op": "-",
+    "args": [
+     1.0,
+     "fp"
+    ]
+   }
+  },
+  "setcoef_fac00": {
+   "description": "The bilinear interpolation factor fac00 = compfp*(1 - ft) (rrtmg_sw_setcoef.f90:278 / rrtmg_lw_setcoef.f90:383): one of the four shared factor laws of the setcoef core.",
+   "params": [
+    "compfp",
+    "ft"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     "compfp",
+     {
+      "op": "-",
+      "args": [
+       1.0,
+       "ft"
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_fac10": {
+   "description": "The bilinear interpolation factor fac10 = compfp*ft (rrtmg_sw_setcoef.f90:277 / rrtmg_lw_setcoef.f90:382): one of the four shared factor laws of the setcoef core.",
+   "params": [
+    "compfp",
+    "ft"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     "compfp",
+     "ft"
+    ]
+   }
+  },
+  "setcoef_fac01": {
+   "description": "The bilinear interpolation factor fac01 = fp*(1 - ft1) (rrtmg_sw_setcoef.f90:280 / rrtmg_lw_setcoef.f90:385): one of the four shared factor laws of the setcoef core.",
+   "params": [
+    "fp",
+    "ft1"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     "fp",
+     {
+      "op": "-",
+      "args": [
+       1.0,
+       "ft1"
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_fac11": {
+   "description": "The bilinear interpolation factor fac11 = fp*ft1 (rrtmg_sw_setcoef.f90:279 / rrtmg_lw_setcoef.f90:384): one of the four shared factor laws of the setcoef core.",
+   "params": [
+    "fp",
+    "ft1"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     "fp",
+     "ft1"
+    ]
+   }
+  },
+  "setcoef_indfor": {
+   "description": "The foreign-continuum temperature index indfor of the setcoef low-branch test: 1..2 = clamp(int((332 K - tavel)/36 K), 1, 2) below laytrop, 3 above (rrtmg_sw_setcoef.f90:196-197, 242-243 / rrtmg_lw_setcoef.f90:277-278, 334).  The lowbranch predicate is a parameter: the SW kernel binds plog > 4.56 inline, the LW kernel binds lw_lowbranch == 1.",
+   "params": [
+    "lowbranch",
+    "tavel"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     "lowbranch",
+     {
+      "op": "min",
+      "args": [
+       2.0,
+       {
+        "op": "max",
+        "args": [
+         1.0,
+         {
+          "op": "floor",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "const",
+                "args": [],
+                "value": 332.0,
+                "units": "K"
+               },
+               "tavel"
+              ]
+             },
+             {
+              "op": "const",
+              "args": [],
+              "value": 36.0,
+              "units": "K"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     3.0
+    ]
+   }
+  },
+  "setcoef_forfrac": {
+   "description": "The foreign-continuum temperature fraction forfrac of the setcoef low-branch test: below laytrop clamp((332 K - tavel)/36 K - indfor, -2, 3), above clamp((tavel - 188 K)/36 K - 1, -2, 3) (rrtmg_sw_setcoef.f90:198, 244 / rrtmg_lw_setcoef.f90:279, 335).  The lowbranch predicate is a parameter, as in setcoef_indfor.",
+   "params": [
+    "lowbranch",
+    "tavel",
+    "indfor"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     "lowbranch",
+     {
+      "op": "min",
+      "args": [
+       3.0,
+       {
+        "op": "max",
+        "args": [
+         -2.0,
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "const",
+                "args": [],
+                "value": 332.0,
+                "units": "K"
+               },
+               "tavel"
+              ]
+             },
+             {
+              "op": "const",
+              "args": [],
+              "value": 36.0,
+              "units": "K"
+             }
+            ]
+           },
+           "indfor"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "min",
+      "args": [
+       3.0,
+       {
+        "op": "max",
+        "args": [
+         -2.0,
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "tavel",
+               {
+                "op": "const",
+                "args": [],
+                "value": 188.0,
+                "units": "K"
+               }
+              ]
+             },
+             {
+              "op": "const",
+              "args": [],
+              "value": 36.0,
+              "units": "K"
+             }
+            ]
+           },
+           1.0
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_indself": {
+   "description": "The self-continuum temperature index indself of the setcoef low-branch test: below laytrop clamp(int((tavel - 188 K)/7.2 K) - 7, 1, 9), 0 above (rrtmg_sw_setcoef.f90:205, 265 / rrtmg_lw_setcoef.f90:284, 338; above laytrop the LW Fortran leaves indself uninitialized — the esm takes the SW convention 0, and no test pins it there).  The lowbranch predicate is a parameter, as in setcoef_indfor.",
+   "params": [
+    "lowbranch",
+    "tavel"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     "lowbranch",
+     {
+      "op": "min",
+      "args": [
+       9.0,
+       {
+        "op": "max",
+        "args": [
+         1.0,
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "floor",
+            "args": [
+             {
+              "op": "/",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "tavel",
+                 {
+                  "op": "const",
+                  "args": [],
+                  "value": 188.0,
+                  "units": "K"
+                 }
+                ]
+               },
+               {
+                "op": "const",
+                "args": [],
+                "value": 7.2,
+                "units": "K"
+               }
+              ]
+             }
+            ]
+           },
+           7.0
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     0.0
+    ]
+   }
+  },
+  "setcoef_selffrac": {
+   "description": "The self-continuum temperature fraction selffrac of the setcoef low-branch test: below laytrop clamp((tavel - 188 K)/7.2 K - (indself + 7), -2, 3), 0 above (rrtmg_sw_setcoef.f90:206, 264 / rrtmg_lw_setcoef.f90:285, 337; above laytrop the LW Fortran leaves selffrac uninitialized — the esm takes the SW convention 0, and no test pins it there).  The lowbranch predicate is a parameter, as in setcoef_indfor.",
+   "params": [
+    "lowbranch",
+    "tavel",
+    "indself"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     "lowbranch",
+     {
+      "op": "min",
+      "args": [
+       3.0,
+       {
+        "op": "max",
+        "args": [
+         -2.0,
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               "tavel",
+               {
+                "op": "const",
+                "args": [],
+                "value": 188.0,
+                "units": "K"
+               }
+              ]
+             },
+             {
+              "op": "const",
+              "args": [],
+              "value": 7.2,
+              "units": "K"
+             }
+            ]
+           },
+           {
+            "op": "+",
+            "args": [
+             "indself",
+             7.0
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     0.0
+    ]
+   }
+  },
+  "setcoef_forfac": {
+   "description": "The foreign-continuum factor forfac = scalefac/(1 + water) of the setcoef layer loop, identical in both branches and both kernels (rrtmg_sw_setcoef.f90:195, 241 / rrtmg_lw_setcoef.f90:275, 332).  The LW kernel reads it as the pre-rescale forfac0 and applies the colh2o rescale of rrtmg_lw_setcoef.f90:389 in the model; the SW kernel uses it directly.",
+   "params": [
+    "scalefac",
+    "water"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     "scalefac",
+     {
+      "op": "+",
+      "args": [
+       1.0,
+       "water"
+      ]
+     }
+    ]
+   }
+  },
+  "setcoef_selffac": {
+   "description": "The self-continuum factor selffac = water*forfac of the setcoef layer loop, computed in both branches of both kernels (rrtmg_sw_setcoef.f90:203, 263 / rrtmg_lw_setcoef.f90:282, 339): the SW kernel gates it by the low-branch predicate (0 above laytrop) and the LW kernel applies the colh2o rescale of rrtmg_lw_setcoef.f90:388 in the model.",
+   "params": [
+    "water",
+    "forfac"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     "water",
+     "forfac"
+    ]
+   }
+  },
+  "sw_specparm": {
+   "description": "The combined species column of the 8-term binary-mixture law: speccomb = colA + strrat*colB (rrtmg_sw_taumol.f90:255: speccomb = colh2o + strrat*colb, the denominator of the species ratio; band 28's colA is colo3, band 22's strrat is the 1.6*o2adj-scaled strrat_22 of rrtmg_sw_taumol.f90:874).  Kept as the band's speccomb* variable because the taug laws multiply by it.",
+   "params": [
+    "colA",
+    "colB",
+    "strrat"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     "colA",
+     {
+      "op": "*",
+      "args": [
+       "strrat",
+       "colB"
+      ]
+     }
+    ]
+   }
+  },
+  "sw_specmult": {
+   "description": "The species ratio of the 8-term binary-mixture law: specparm = colA/speccomb = colA/(colA + strrat*colB) (rrtmg_sw_taumol.f90:256), the shared input of js = 1 + int(nmult*min(specparm, oneminus)) and fs = mod(nmult*min(specparm, oneminus), 1) — factored out of sw_binary_js/sw_binary_fs so the ratio is computed once per band; the oneminus clip lives in the binary templates.",
+   "params": [
+    "colA",
+    "colB",
+    "strrat"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     "colA",
+     {
+      "op": "+",
+      "args": [
+       "colA",
+       {
+        "op": "*",
+        "args": [
+         "strrat",
+         "colB"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}
