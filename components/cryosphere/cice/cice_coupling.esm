@@ -3,32 +3,32 @@
  "metadata": {
   "name": "cice_coupling",
   "description": "CICE cap-boundary component (stage 2 of the EqESM project): the med<->ice field conversions and the export aggregation of ice_import_export.F90 (cesm3_cice6_6_3_22, cicecore/drivers/nuopc/cmeps/) as algebraic equations, per the stage1/boundaries.md 1.3 boundary table. Imports (med -> ice), exactly ice_import (F90:414-700): the ocean state So_t -> sst, So_s -> sss, So_u/So_v -> uocn/vocn, So_dhdx/So_dhdy -> ss_tltx/ss_tlty (F90:477-482, 610-624); the atmosphere state Sa_z -> zlvl, Sa_tbot -> Tair, Sa_shum -> Qa, Sa_u/Sa_v -> uatm/vatm (F90:487-501, 606-608); the potential-temperature branch Sa_ptem -> potT and Sa_dens -> rhoa when both are present, else the Sa_pbot branch potT = Tair*(100000/pbot)^0.286 and rhoa = pbot/(287.058*(1+0.608*Qa)*Tair) with the Fortran's zero/1.2 fallbacks (F90:503-515, 655-681); the flux imports Fioo_q -> frzmlt, Faxa_swvdr/swndr/swvdf/swndf -> swvdr/swidr/swvdf/swidf, Faxa_lwdn -> flw, Faxa_rain -> frain, Faxa_snow -> fsnow, each multiplied by med2mod_areacor (F90:529-575; frain stays kg/m2/s - the melt-pond volume change divides the water equivalent by rhofresh inside the pond law, icepack_meltpond_lvl.F90:158-160, and the ocean rain drain adds frain*aice, icepack_therm_itd.F90:2179). Exports (ice -> med), exactly ice_export (F90:1030-1317) and the merge_fluxes aggregation of icepack_flux.F90:180-260: the ice-fraction scaling ailohi = min(aice, 1) (F90:949) and the state fields Si_ifrac, Si_t = Tffresh + sum_n(Tsfc*aicen)/ailohi (F90:950-951; the trcr(:,nt_Tsfc) aggregate of icepack_aggregate), the merge_fluxes aggregations that scale_fluxes divides by the ice area aice (ice_flux.F90:1565-1592, so the coupled fields are per unit ice area) include Si_avsdr/anidr/avsdf/anidf = [sum_n(albedo*aicen)]/aice (the coupling_prep albedo aggregation, CICE_RunMod.F90:549-582; direct = diffuse under the ccsm3 shortwave scheme, icepack_shortwave.F90:568-572), Si_vice = sum_n vicen, Si_vsno = sum_n vsnon, Si_snowh = vsno/ailohi for ailohi > 0 (F90:1121-1129); the air-ice fluxes Faii_taux/tauy = strairxT/strairyT (the T-point atmo stress of the constant boundary-layer scheme, F90:962-964), Faii_lat/sen = [sum_n(flatn/fsensn*aicen)]/aice (icepack_flux.F90:204-206), Faii_lwup = [sum_n((flwoutn-(1-emissivity)*flw)*aicen)]/aice with the outgoing-longwave fix -stefan_boltzmann*(Tf+Tffresh)^4/ailohi where flwout > -puny (F90:213-215, 1149-1164), Faii_evap = [sum_n(evapn*aicen)]/aice, Faii_swnet = [sum_n(swabs*aicen)]/aice; and the ice-ocean fluxes Fioi_swpen = [sum_n(fswthru*aicen)]/aice (F90:247), Fioi_melth = [sum_n(fhocnn*aicen)]/aice, Fioi_meltw = [sum_n(freshn*aicen)]/aice, Fioi_salt = [sum_n(fsaltn*aicen)]/aice, Fioi_taux/tauy = -strocnxT/strocnyT (F90:966-968, the sign flip of the ice-into-ocean stress convention). All Faii_*/Fioi_* exports carry mod2med_areacor (state_setexport areacor, F90:1051-1317); the Si_* state exports do not. The wave (Si_thick, Si_floediam), aerosol (Fioi_bcpho/bcphi, Fioi_flxdst), isotope (Fioi_meltw_wiso, Faii_evap_wiso, Si_qref_wiso), and per-band penetration (Fioi_swpen_vdr/vdf/idr/idf) exports are deferred and carried as zero parameters; the reference-height exports Si_u10/Si_tref/Si_qref come from the transcribed similarity scheme (atmo_boundary_layer, icepack_atmo.F90:52-389): the atmbndy = 'default' similarity solve under the D-class natmiter = 5 and atmiter_conv = 0 (the do-while of F90:269 always runs 5 updates; unrolled here) with highfreq = .true. relative wind, and the merge_fluxes aicen_init weighting (icepack_flux.F90:180-260) divided by the post-thermo ice area in scale_fluxes (ice_flux.F90:1565-1592), so Si_tref = sum_n(Trefn*aicen_init)/sum_n(aicen) and likewise for Si_qref and Si_u10. The Rothrock ice strength (icepack_mechred.F90:1660-1712, kstrength = 1) is carried here as an algebraic probe of the dynamics physics, and the dynamics pointwise laws (the EVP stress maps, the strain invariant, the viscosities/replacement pressure, and the stepu ocean-ice stress) are carried here as dump-pinned probes as well, since the dynamics skeleton tests cannot compile on the single-cell geometry; the D-class ridge settings are krdg_partic = 1, krdg_redist = 1, mu_rdg = 4. The POP-grid rotation of tauxa/tauya/tauxo/tauyo (ANGLET, F90:962-968) and the tmask ocean-mask guards collapse to the identity on the single-cell skeleton and are documented in the descriptions. The Tf ocean freezing temperature is the import-side shr_frz_freezetemp law (share/shr_frz_mod.F90.in:94-105, the Assur-1958 liquidus clamped to >= -2 C; bugs.md #6) via the shared sea_freezing_temperature template. The tests block pins the imports, the freezing-temperature law, and the export aggregation (including the scale_fluxes /aice division) against the stage-1 dumps (stage1/dumps/cice/); see the test descriptions and README.md. Reference: stage1/cesm/components/cice/src/cicecore/drivers/nuopc/cmeps/ice_import_export.F90.",
-   "tags": [
-    "cryosphere",
-    "sea-ice",
-    "cice",
-    "coupler",
-    "cmeps",
-    "unit-conversion",
-    "cesm"
-   ],
-   "created": "2026-11-01T00:00:00Z",
-   "authors": [
-    "EqESM project contributors"
-   ],
-   "references": [
-    {
-     "citation": "Hunke, E. C., Allard, R., Bailey, D. A., Blain, P., Craig, A., Dupont, F., ... & Roberts, A. F. (2023). CICE-Consortium Icepack v1.2.4 and CICE v6.3.22: documentation and user's guide. Los Alamos National Laboratory (LA-UR-23-31851)."
-    },
-    {
-     "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CICE sea-ice source (cesm3_cice6_6_3_22) - ice_import_export.F90, icepack_flux.F90, icepack_atmo.F90, icepack_mechred.F90, ice_flux.F90 - the reference implementation these components are transcribed from.",
-     "url": "https://github.com/ESCOMP/CESM"
-    },
-    {
-     "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
-     "url": "https://github.com/EarthSciML/EarthSciModels"
-    }
-   ]
+  "tags": [
+   "cryosphere",
+   "sea-ice",
+   "cice",
+   "coupler",
+   "cmeps",
+   "unit-conversion",
+   "cesm"
+  ],
+  "created": "2026-11-01T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "Hunke, E. C., Allard, R., Bailey, D. A., Blain, P., Craig, A., Dupont, F., ... & Roberts, A. F. (2023). CICE-Consortium Icepack v1.2.4 and CICE v6.3.22: documentation and user's guide. Los Alamos National Laboratory (LA-UR-23-31851)."
+   },
+   {
+    "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CICE sea-ice source (cesm3_cice6_6_3_22) - ice_import_export.F90, icepack_flux.F90, icepack_atmo.F90, icepack_mechred.F90, ice_flux.F90 - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ]
  },
  "index_sets": {
   "ncat": {
@@ -444,7 +444,7 @@
      "type": "parameter",
      "units": "W/m^2",
      "default": 0.0,
-     "description": "ocean-to-ice heat flux (CMEPS Fioo_q, the SOM freezing-melting flux), [W/m2]"
+     "description": "ocean-to-ice heat flux (CMEPS Fioo_q, the freezing-melting potential flux into frzmlt, F90:529-533): the source is the MOM6 export melt_potential = frazil/dtime clamped to <= 0 (mom_cap_methods.F90:700-723), an ocean-state law of the G2 mom6 export lane; the traced cells all carry 0 (frazil = melt_potential = 0 in the traced ocean window), so no independent pin exists here (see stage2/README-eqesm-g9.md), [W/m2]"
     },
     "Faxa_swvdr": {
      "type": "parameter",
@@ -504,13 +504,13 @@
      "type": "parameter",
      "units": "1",
      "default": 1.0,
-     "description": "mediator-to-model area correction factor applied to the imported flux fields (state_getimport areacor, ice_import_export.F90:529-575), ~1 on the ice mesh, [-]"
+     "description": "mediator-to-model area correction factor applied to the imported flux fields (state_getimport areacor, ice_import_export.F90:529-575): the law med2mod_areacor = mesh_area*R^2/tarea is pinned per element in grid_metrics.esm (G9; mesh_areas = the ESMF great-circle steradian area, model_areas = tarea/R^2 with R = 6371220.0 m, F90:388-397), and the stage-3 orchestration wires the GridMetrics value into this parameter on the single-cell skeleton, [-]"
     },
     "mod2med_areacor": {
      "type": "parameter",
      "units": "1",
      "default": 1.0,
-     "description": "model-to-mediator area correction factor applied to the exported flux fields (state_setexport areacor, F90:1051-1317), ~1 on the ice mesh, [-]"
+     "description": "model-to-mediator area correction factor applied to the exported flux fields (state_setexport areacor, F90:1051-1317): the law mod2med_areacor = tarea/(mesh_area*R^2) is pinned per element in grid_metrics.esm (G9), and the stage-3 orchestration wires the GridMetrics value into this parameter, [-]"
     },
     "Tsfc": {
      "type": "parameter",
@@ -720,7 +720,7 @@
      "type": "parameter",
      "units": "1",
      "default": 0.0,
-     "description": "ocean mask sent to the mediator: Si_imask = ocn_gridcell_frac on the meshnc grid, else nint(hm) (F90:1047-1070); a grid field, deferred on the single-cell skeleton, [-]"
+     "description": "ocean mask sent to the mediator: Si_imask = ocn_gridcell_frac on the meshnc grid, else nint(hm) with hm the kmt >= 0.5 T-cell land mask (F90:1047-1070, grid_format = 'bin' in the traced configuration): the law is pinned per element in grid_metrics.esm (G9, Si_imask = hm - the nint is the identity on the integer-valued mask), and the stage-3 orchestration wires the GridMetrics value into this parameter, [-]"
     },
     "Si_u10": {
      "type": "unknown",
@@ -738,16 +738,14 @@
      "description": "2-m reference specific humidity export (F90:1101-1102): the similarity-scheme Qref (icepack_atmo.F90:370-372) aggregated by aicen_init and divided by the post-thermo aice, [kg/kg]"
     },
     "Si_thick": {
-     "type": "parameter",
+     "type": "unknown",
      "units": "m",
-     "default": 0.0,
-     "description": "floe thickness to the wave component (F90:1136-1141, floethick = vice/aice for aice > puny): the flds_wave coupling is deferred, [m]"
+     "description": "floe thickness export to the wave component (F90:1136-1141, floethick = vice/aice for aice > puny else 0, exported only when flds_wave): the traced configuration has flds_wave = .false. so no dump column exists; the equation is the law as written, unpinned (see stage2/README-eqesm-g9.md), [m]"
     },
     "Si_floediam": {
-     "type": "parameter",
+     "type": "unknown",
      "units": "m",
-     "default": 0.0,
-     "description": "floe diameter to the wave component (F90:1143-1161): the flds_wave coupling is deferred, [m]"
+     "description": "floe diameter export to the wave component (F90:1143-1161): with tr_fsd off the law is the constant floediam = 50 m (F90:1161); exported only when flds_wave, unpinned (no dump column in the traced configuration), [m]"
     },
     "Fioi_swpen_vdr": {
      "type": "parameter",
@@ -777,19 +775,19 @@
      "type": "parameter",
      "units": "kg/m^2/s",
      "default": 0.0,
-     "description": "hydrophobic black-carbon flux to the ocean (F90:1272-1277): aerosol coupling (Faxa_bcph/Faxa_dstwet/Faxa_dstdry imports, F90:684-731) is deferred, [kg/m2/s]"
+     "description": "hydrophobic black-carbon flux to the ocean = faero_ocn(1)*mod2med_areacor (F90:1269-1277): faero_ocn is zeroed in init_flux_ocn (ice_flux.F90:1226) and only the BGC aerosol scheme writes it, so with tr_aero off (the traced configuration, and the Faxa_bcph/Faxa_dstwet/Faxa_dstdry imports of F90:684-731 absent) the export is exactly 0; no dump column exists, the zero is unpinned (see stage2/README-eqesm-g9.md), [kg/m2/s]"
     },
     "Fioi_bcphi": {
      "type": "parameter",
      "units": "kg/m^2/s",
      "default": 0.0,
-     "description": "hydrophilic black-carbon flux to the ocean (F90:1278-1283), deferred, [kg/m2/s]"
+     "description": "hydrophilic black-carbon flux to the ocean = faero_ocn(2)*mod2med_areacor (F90:1278-1283): exactly 0 with tr_aero off, as for Fioi_bcpho, unpinned, [kg/m2/s]"
     },
     "Fioi_flxdst": {
      "type": "parameter",
      "units": "kg/m^2/s",
      "default": 0.0,
-     "description": "dust flux to the ocean (F90:1284-1289), deferred, [kg/m2/s]"
+     "description": "dust flux to the ocean = faero_ocn(3)*mod2med_areacor (F90:1284-1289): exactly 0 with tr_aero off, as for Fioi_bcpho, unpinned, [kg/m2/s]"
     },
     "Fioi_meltw_wiso": {
      "type": "parameter",
@@ -1842,7 +1840,12 @@
                {
                 "op": "/",
                 "args": [
-                 {"op": "const", "args": [], "value": 100000.0, "units": "Pa"},
+                 {
+                  "op": "const",
+                  "args": [],
+                  "value": 100000.0,
+                  "units": "Pa"
+                 },
                  "Sa_pbot"
                 ]
                },
@@ -1900,7 +1903,12 @@
              {
               "op": "*",
               "args": [
-               {"op": "const", "args": [], "value": 287.058, "units": "J/kg/K"},
+               {
+                "op": "const",
+                "args": [],
+                "value": 287.058,
+                "units": "J/kg/K"
+               },
                {
                 "op": "+",
                 "args": [
@@ -1919,10 +1927,20 @@
              }
             ]
            },
-           {"op": "const", "args": [], "value": 1.2, "units": "kg/m^3"}
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.2,
+            "units": "kg/m^3"
+           }
           ]
          },
-         {"op": "const", "args": [], "value": 1.2, "units": "kg/m^3"}
+         {
+          "op": "const",
+          "args": [],
+          "value": 1.2,
+          "units": "kg/m^3"
+         }
         ]
        }
       ]
@@ -2023,7 +2041,12 @@
      "rhs": {
       "op": "+",
       "args": [
-       {"op": "const", "args": [], "value": 273.15, "units": "K"},
+       {
+        "op": "const",
+        "args": [],
+        "value": 273.15,
+        "units": "K"
+       },
        {
         "op": "/",
         "args": [
@@ -2681,6 +2704,33 @@
      }
     },
     {
+     "lhs": "Si_thick",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "aice",
+         1e-11
+        ]
+       },
+       {
+        "op": "/",
+        "args": [
+         "vice",
+         "aice"
+        ]
+       },
+       0.0
+      ]
+     }
+    },
+    {
+     "lhs": "Si_floediam",
+     "rhs": 50.0
+    },
+    {
      "lhs": "Faii_taux",
      "rhs": {
       "op": "*",
@@ -2744,7 +2794,12 @@
           "op": ">",
           "args": [
            "flwout",
-           {"op": "const", "args": [], "value": -1e-11, "units": "W/m^2"}
+           {
+            "op": "const",
+            "args": [],
+            "value": -1e-11,
+            "units": "W/m^2"
+           }
           ]
          },
          {
@@ -2756,7 +2811,12 @@
              {
               "op": "*",
               "args": [
-               {"op": "const", "args": [], "value": 5.67e-08, "units": "W/m^2/K^4"},
+               {
+                "op": "const",
+                "args": [],
+                "value": 5.67e-08,
+                "units": "W/m^2/K^4"
+               },
                {
                 "op": "^",
                 "args": [
@@ -2764,7 +2824,12 @@
                   "op": "+",
                   "args": [
                    "Tf",
-                   {"op": "const", "args": [], "value": 273.15, "units": "K"}
+                   {
+                    "op": "const",
+                    "args": [],
+                    "value": 273.15,
+                    "units": "K"
+                   }
                   ]
                  },
                  4
@@ -2932,7 +2997,12 @@
         "op": "/",
         "args": [
          "zlvl",
-         {"op": "const", "args": [], "value": 10.0, "units": "m"}
+         {
+          "op": "const",
+          "args": [],
+          "value": 10.0,
+          "units": "m"
+         }
         ]
        }
       ]
@@ -2986,7 +3056,12 @@
       "op": "+",
       "args": [
        "Tsfcn",
-       {"op": "const", "args": [], "value": 273.15, "units": "K"}
+       {
+        "op": "const",
+        "args": [],
+        "value": 273.15,
+        "units": "K"
+       }
       ]
      }
     },
@@ -3005,7 +3080,12 @@
      "rhs": {
       "op": "*",
       "args": [
-       {"op": "const", "args": [], "value": 11637800.0, "units": "kg/m^3"},
+       {
+        "op": "const",
+        "args": [],
+        "value": 11637800.0,
+        "units": "kg/m^3"
+       },
        {
         "op": "exp",
         "args": [
@@ -3015,7 +3095,12 @@
            {
             "op": "/",
             "args": [
-             {"op": "const", "args": [], "value": 5897.8, "units": "K"},
+             {
+              "op": "const",
+              "args": [],
+              "value": 5897.8,
+              "units": "K"
+             },
              "TsfK"
             ]
            }
@@ -3051,7 +3136,12 @@
      "rhs": {
       "op": "*",
       "args": [
-       {"op": "const", "args": [], "value": 1004.64, "units": "J/kg/K"},
+       {
+        "op": "const",
+        "args": [],
+        "value": 1004.64,
+        "units": "J/kg/K"
+       },
        {
         "op": "+",
         "args": [
@@ -3707,7 +3797,12 @@
        {
         "op": "/",
         "args": [
-         {"op": "const", "args": [], "value": 2.0, "units": "m"},
+         {
+          "op": "const",
+          "args": [],
+          "value": 2.0,
+          "units": "m"
+         },
          "zlvl"
         ]
        }
@@ -4211,7 +4306,12 @@
            "aicen"
           ]
          },
-         {"op": "const", "args": [], "value": 1e-11, "units": "m"}
+         {
+          "op": "const",
+          "args": [],
+          "value": 1e-11,
+          "units": "m"
+         }
         ]
        },
        0.0
@@ -4244,7 +4344,12 @@
           "op": "+",
           "args": [
            "hi_rdg",
-           {"op": "const", "args": [], "value": 1.0, "units": "m"}
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "m"
+           }
           ]
          }
         ]
@@ -4268,7 +4373,12 @@
        {
         "op": "*",
         "args": [
-         {"op": "const", "args": [], "value": 4.0, "units": "m^(1/2)"},
+         {
+          "op": "const",
+          "args": [],
+          "value": 4.0,
+          "units": "m^(1/2)"
+         },
          {
           "op": "sqrt",
           "args": [
@@ -4379,22 +4489,47 @@
            {
             "op": "/",
             "args": [
-             {"op": "const", "args": [], "value": 9.80616, "units": "m/s^2"},
+             {
+              "op": "const",
+              "args": [],
+              "value": 9.80616,
+              "units": "m/s^2"
+             },
              2.0
             ]
            },
            {
             "op": "-",
             "args": [
-             {"op": "const", "args": [], "value": 1026.0, "units": "kg/m^3"},
-             {"op": "const", "args": [], "value": 917.0, "units": "kg/m^3"}
+             {
+              "op": "const",
+              "args": [],
+              "value": 1026.0,
+              "units": "kg/m^3"
+             },
+             {
+              "op": "const",
+              "args": [],
+              "value": 917.0,
+              "units": "kg/m^3"
+             }
             ]
            },
            {
             "op": "/",
             "args": [
-             {"op": "const", "args": [], "value": 917.0, "units": "kg/m^3"},
-             {"op": "const", "args": [], "value": 1026.0, "units": "kg/m^3"}
+             {
+              "op": "const",
+              "args": [],
+              "value": 917.0,
+              "units": "kg/m^3"
+             },
+             {
+              "op": "const",
+              "args": [],
+              "value": 1026.0,
+              "units": "kg/m^3"
+             }
             ]
            }
           ]
@@ -4594,7 +4729,12 @@
       "name": "ocean_ice_stress_magnitude",
       "bindings": {
        "aiX": "ocn_aiX",
-       "rhow": {"op": "const", "args": [], "value": 1026.0, "units": "kg/m^3"},
+       "rhow": {
+        "op": "const",
+        "args": [],
+        "value": 1026.0,
+        "units": "kg/m^3"
+       },
        "Cw": "ocn_Cw",
        "uocn": "ocn_uocn",
        "vocn": "ocn_vocn",
@@ -5601,7 +5741,7 @@
     },
     {
      "id": "icecap_similarity_step1_cell3_5",
-     "description": "Instantaneous pin of the similarity-scheme reference-height exports at cell (3,5) step 1 (Si_tref/Si_qref rel 1e-9, Si_u10 rel 1e-4) against cice_run_exports.csv row (step 1, i=3, j=5). The .esm runs the full 5-iteration unroll of atmo_boundary_layer (icepack_atmo.F90:52-389; natmiter = 5 and atmiter_conv = 0 make the do-while of F90:269 always run 5 updates), with highfreq = .true. relative wind (F90:176-180, 205-210), and aggregates the per-category Trefn/Qrefn/Urefn by aicen_init (merge_fluxes, icepack_flux.F90:180-260; the merge call passes aicen_init, icepack_therm_vertical.F90:3169) then divides by the post-thermo aice (scale_fluxes, ice_flux.F90:1565-1592). The uvelT/vvelT inputs are the uarea-weighted U-point reconstruction of ice_step_mod.F90:114-128. Si_u10 is pinned to rel 1e-4 because the uvelT_icep reconstruction carries a ~1e-4 m/s gap against the run (documented in README.md).",
+     "description": "Instantaneous pin of the similarity-scheme reference-height exports at cell (3,5) step 1 (Si_tref/Si_qref rel 1e-9, Si_u10 rel 1e-4) against cice_run_exports.csv row (step 1, i=3, j=5). The .esm runs the full 5-iteration unroll of atmo_boundary_layer (icepack_atmo.F90:52-389; natmiter = 5 and atmiter_conv = 0 make the do-while of F90:269 always run 5 updates), with highfreq = .true. relative wind (F90:176-180, 205-210), and aggregates the per-category Trefn/Qrefn/Urefn by aicen_init (merge_fluxes, icepack_flux.F90:180-260; the merge call passes aicen_init, icepack_therm_vertical.F90:3169) then divides by the post-thermo aice (scale_fluxes, ice_flux.F90:1565-1592). The uvelT/vvelT inputs are the uarea-weighted U-point reconstruction of ice_step_mod.F90:114-128. Si_u10 is pinned to rel 1e-4 because the uvelT_icep reconstruction carries a ~1e-4 m/s gap against the run (documented in README-cice.md).",
      "time_span": {
       "start": 0.0,
       "end": 0.0
@@ -5666,7 +5806,7 @@
     },
     {
      "id": "icecap_similarity_step2_cell3_5",
-     "description": "Instantaneous pin of the similarity-scheme reference-height exports at cell (3,5) step 2 (Si_tref/Si_qref rel 1e-9, Si_u10 rel 1e-4) against cice_run_exports.csv row (step 2, i=3, j=5). The .esm runs the full 5-iteration unroll of atmo_boundary_layer (icepack_atmo.F90:52-389; natmiter = 5 and atmiter_conv = 0 make the do-while of F90:269 always run 5 updates), with highfreq = .true. relative wind (F90:176-180, 205-210), and aggregates the per-category Trefn/Qrefn/Urefn by aicen_init (merge_fluxes, icepack_flux.F90:180-260; the merge call passes aicen_init, icepack_therm_vertical.F90:3169) then divides by the post-thermo aice (scale_fluxes, ice_flux.F90:1565-1592). The uvelT/vvelT inputs are the uarea-weighted U-point reconstruction of ice_step_mod.F90:114-128. Si_u10 is pinned to rel 1e-4 because the uvelT_icep reconstruction carries a ~1e-4 m/s gap against the run (documented in README.md).",
+     "description": "Instantaneous pin of the similarity-scheme reference-height exports at cell (3,5) step 2 (Si_tref/Si_qref rel 1e-9, Si_u10 rel 1e-4) against cice_run_exports.csv row (step 2, i=3, j=5). The .esm runs the full 5-iteration unroll of atmo_boundary_layer (icepack_atmo.F90:52-389; natmiter = 5 and atmiter_conv = 0 make the do-while of F90:269 always run 5 updates), with highfreq = .true. relative wind (F90:176-180, 205-210), and aggregates the per-category Trefn/Qrefn/Urefn by aicen_init (merge_fluxes, icepack_flux.F90:180-260; the merge call passes aicen_init, icepack_therm_vertical.F90:3169) then divides by the post-thermo aice (scale_fluxes, ice_flux.F90:1565-1592). The uvelT/vvelT inputs are the uarea-weighted U-point reconstruction of ice_step_mod.F90:114-128. Si_u10 is pinned to rel 1e-4 because the uvelT_icep reconstruction carries a ~1e-4 m/s gap against the run (documented in README-cice.md).",
      "time_span": {
       "start": 0.0,
       "end": 0.0
@@ -5731,7 +5871,7 @@
     },
     {
      "id": "icecap_similarity_step1_cell3_6",
-     "description": "Instantaneous pin of the similarity-scheme reference-height exports at cell (3,6) step 1 (Si_tref/Si_qref rel 1e-9, Si_u10 rel 1e-4) against cice_run_exports.csv row (step 1, i=3, j=6). The .esm runs the full 5-iteration unroll of atmo_boundary_layer (icepack_atmo.F90:52-389; natmiter = 5 and atmiter_conv = 0 make the do-while of F90:269 always run 5 updates), with highfreq = .true. relative wind (F90:176-180, 205-210), and aggregates the per-category Trefn/Qrefn/Urefn by aicen_init (merge_fluxes, icepack_flux.F90:180-260; the merge call passes aicen_init, icepack_therm_vertical.F90:3169) then divides by the post-thermo aice (scale_fluxes, ice_flux.F90:1565-1592). The uvelT/vvelT inputs are the uarea-weighted U-point reconstruction of ice_step_mod.F90:114-128. Si_u10 is pinned to rel 1e-4 because the uvelT_icep reconstruction carries a ~1e-4 m/s gap against the run (documented in README.md).",
+     "description": "Instantaneous pin of the similarity-scheme reference-height exports at cell (3,6) step 1 (Si_tref/Si_qref rel 1e-9, Si_u10 rel 1e-4) against cice_run_exports.csv row (step 1, i=3, j=6). The .esm runs the full 5-iteration unroll of atmo_boundary_layer (icepack_atmo.F90:52-389; natmiter = 5 and atmiter_conv = 0 make the do-while of F90:269 always run 5 updates), with highfreq = .true. relative wind (F90:176-180, 205-210), and aggregates the per-category Trefn/Qrefn/Urefn by aicen_init (merge_fluxes, icepack_flux.F90:180-260; the merge call passes aicen_init, icepack_therm_vertical.F90:3169) then divides by the post-thermo aice (scale_fluxes, ice_flux.F90:1565-1592). The uvelT/vvelT inputs are the uarea-weighted U-point reconstruction of ice_step_mod.F90:114-128. Si_u10 is pinned to rel 1e-4 because the uvelT_icep reconstruction carries a ~1e-4 m/s gap against the run (documented in README-cice.md).",
      "time_span": {
       "start": 0.0,
       "end": 0.0
@@ -5796,7 +5936,7 @@
     },
     {
      "id": "icecap_similarity_step1_cell4_6",
-     "description": "Instantaneous pin of the similarity-scheme reference-height exports at cell (4,6) step 1 (Si_tref/Si_qref rel 1e-9, Si_u10 rel 1e-4) against cice_run_exports.csv row (step 1, i=4, j=6). The .esm runs the full 5-iteration unroll of atmo_boundary_layer (icepack_atmo.F90:52-389; natmiter = 5 and atmiter_conv = 0 make the do-while of F90:269 always run 5 updates), with highfreq = .true. relative wind (F90:176-180, 205-210), and aggregates the per-category Trefn/Qrefn/Urefn by aicen_init (merge_fluxes, icepack_flux.F90:180-260; the merge call passes aicen_init, icepack_therm_vertical.F90:3169) then divides by the post-thermo aice (scale_fluxes, ice_flux.F90:1565-1592). The uvelT/vvelT inputs are the uarea-weighted U-point reconstruction of ice_step_mod.F90:114-128. Si_u10 is pinned to rel 1e-4 because the uvelT_icep reconstruction carries a ~1e-4 m/s gap against the run (documented in README.md).",
+     "description": "Instantaneous pin of the similarity-scheme reference-height exports at cell (4,6) step 1 (Si_tref/Si_qref rel 1e-9, Si_u10 rel 1e-4) against cice_run_exports.csv row (step 1, i=4, j=6). The .esm runs the full 5-iteration unroll of atmo_boundary_layer (icepack_atmo.F90:52-389; natmiter = 5 and atmiter_conv = 0 make the do-while of F90:269 always run 5 updates), with highfreq = .true. relative wind (F90:176-180, 205-210), and aggregates the per-category Trefn/Qrefn/Urefn by aicen_init (merge_fluxes, icepack_flux.F90:180-260; the merge call passes aicen_init, icepack_therm_vertical.F90:3169) then divides by the post-thermo aice (scale_fluxes, ice_flux.F90:1565-1592). The uvelT/vvelT inputs are the uarea-weighted U-point reconstruction of ice_step_mod.F90:114-128. Si_u10 is pinned to rel 1e-4 because the uvelT_icep reconstruction carries a ~1e-4 m/s gap against the run (documented in README-cice.md).",
      "time_span": {
       "start": 0.0,
       "end": 0.0

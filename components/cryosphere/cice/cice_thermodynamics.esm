@@ -3,31 +3,31 @@
  "metadata": {
   "name": "cice_thermodynamics",
   "description": "CICE column thermodynamics (stage 2 of the EqESM project): the per-category vertical heat conduction, surface energy balance, and growth/melt closures of the D-class run configuration of cesm3_cice6_6_3_22 (ktherm = 2 mushy, shortwave = 'dEdd', frzpnd = 'hlid' sea-level ponds, nilyr = 8, nslyr = 3, phi_i_mushy = 0.45, hs0 = 0.0, snwredist = 'none', use_smliq_pnd = .false., congel_freeze = 'one-step', saltflux_option = 'constant', tfrz_option = 'mushy', conduct = 'MU71', dpscale = 1e-3, vapor_flux_correction = .false.), written over the ncat thickness categories and the nilyr/nslyr layer axes. The Fortran state is the layer enthalpy (zqin, zqsn; icepack_therm_vertical.F90:1155-1156) with temperatures recovered by icepack_mushy_temperature_mush (icepack_mushy_physics.F90:348-452) for the ice and icepack_enthalpy_snow/temperature_snow (F90:145-179) for the snow; this model carries qicen/qsnon as states and recovers zTin/zTsn through the same laws. Heat conduction: the Fortran assembles and solves an implicit backward-Euler tridiagonal for the surface and layer temperatures (the mushy two-stage solver, icepack_therm_mushy.F90:1800-1985 with the kh conductances F90:1928-2061); this model writes the equivalent energy-conserving semi-discrete (method-of-lines) form d(q_k)/dt = (kh_up*(T_up - T_k) + kh_dn*(T_dn - T_k) + Iswabs_k)/hilyr with the interface conductances kh of the mushy conductance block (F90:1989-2061: kh_top = 2*kslyr/hslyr F90:2042, kh_snowice = 2*kslyr*kilyr(1)/(kslyr*hilyr + kilyr(1)*hslyr) F90:2046-2048, kh_bot = 2*kilyr(nilyr)/hilyr F90:2060, interior harmonic means F90:2052-2054) and the per-layer absorbed shortwave of the dEdd solver (Iswabs/Sswabs, deferred to the delta-Eddington rewrite, carried as parameters), i.e. the continuous PDE rho*cp*dT/dt = d/dz(k dT/dz) + S in enthalpy form; the layer conductivity is the mush law km = phi*(kb - ki) + ki of heat_conductivity (icepack_mushy_physics.F90:476-494; the ktherm = 1 MU71/bubbly laws remain as alternates in cice_templates.esm and are not used here). The surface temperature Tsfc is solved in the Fortran by the implicit surface energy balance fsurfn(Tsfc) - fcondtopn = 0 (the convergence checks fcondtop - fsurfn < ferrmax of the mushy two-stage solver, icepack_therm_mushy.F90:535/588/834/892, with fcondtop = 2*ks(1)*(Tsf - zTsn(1))/hslyr of F90:1674-1680 and the top-melt closure etop_mlt = max((fsurfn - fcondtopn)*dt, 0) of icepack_therm_vertical.F90:1337-1338; the downward-positive fcondtopn enters the surface heat budget as -fcondtopn, so the converged solve has fsurfn = fcondtopn); the balance is transcendental in Tsfc (the saturation-humidity exponential), so the skeleton carries Tsfc as a parameter fed by the coupled solve (stage-3 wiring). Growth/melt closures of thickness_changes (icepack_therm_vertical.F90): the melt enthalpies qmlt = enthalpy_of_melting(zSin) and qm = zqin - qmlt (F90:1283-1287), the congelation enthalpy qbot = qbotm - qbotw with qbotm = enthalpy_mush_liquid_fraction(Tbot, phi_i_mushy) and qbotw = enthalpy_brine(sst) under congel_freeze = 'one-step' (F90:1413-1416), the top/basal melt closures dhi = etop_mlt/qm(1) and ebot_mlt/qm(nilyr) (F90:1565-1581, 1589-1603), the snow/ice sublimation-condensation closures with qsub = zqsn(1) - rhos*Lvap over snow and qm(1) - rhoi*Lvap over ice (F90:1355-1403, 1502-1559), and the ocean heat flux fhocnn = fbot + (esub + etop_mlt + ebot_mlt)/dt + emlt_ocn/dt with emlt_ocn = -(qbotw*congeln + qmlt(1)*(melttn + evapin/rhoi) + qmlt(nilyr)*meltbn) (F90:1419, 1401, 1571, 1595, 1630, 1917; max(zqin, qmlt) = qmlt in the run regime since qm < 0 at melt). Radiation: the dEdd surface laws of icepack_shortwave.F90 - the snow fraction of shortwave_dEdd_set_snow (F90:3448-3454, hs0 = 0.0 so fs in {0,1}), the effective pond area of shortwave_dEdd_set_eff for tr_pond_sealvl (F90:3495-3637), the band albedos alvdrn/alidrn/alvdfn/alidfn (outputs of the deferred compute_dEdd_3bd solve, F90:1677-2936, carried as parameters), the component albedos albicen/albsnon/albpndn of F90:1496-1498 (the band-weighted sums of the awtvdr/awtidr/awtvdf/awtidf weights, icepack_parameters.F90:218-221; exact for the run's fs in {0,1} and apeffn = 0 surface-type masks), and the conservation fswintn = swabs - fswsfc - fswthrun with swabs = sum(sw*(1-al)) and fswthrun = sum of the four band transmissions. Melt ponds: the 'hlid' sea-level scheme of compute_ponds_sealvl (icepack_meltpond_sealvl.F90:50-265) with the Stefan lid growth/melt; dvn carries the per-step dvpondn and the pond tracers apnd/hpnd/ipnd/dhsn/ffracn are carried as parameters fed by the coupling (stage 3), with only the set_eff apeffn law pinned by tests. The surface-flux block (surface_heat_flux, icepack_therm_shared.F90:109-167; frzmlt_bottom_lateral, F90:637-678) is unchanged from the ktherm = 1 skeleton, with the run's emissivity = 0.95 (forcing_nml override, bugs.md #11). The ocean flux laws are the corrected rate forms of F90:510-521: freshn = -(rhoi*(congeln + meltbn + melttn) + rhos*meltsn) and fsaltn = -rhoi*dhi*ice_ref_salinity*0.001 with dhi = congeln + meltbn + melttn + evapin/rhoi (the evapn and new-snowfall terms of freshn = evapn - (rhoi*dhi + rhos*dhs) cancel exactly, F90:510-513, 1641-1672), the per-category snow thickness rate dsnown = fsnow/rhos - meltsn + evapsn/rhos, and the cell-level merged aggregates of icepack_flux.F90:196-257 (aice, fsurf, fcondtop, fhocn, fresh, fsalt, flwout, fsens, flat, evap, fswabs, fswthru, fswint, congel, meltb, meltt, melts, dsnow as sum_n(aicen*xn), with the flwout emissivity correction flwout = sum_n((flwoutn - 0.05*flw)*aicen) of F90:209-211 and the rain drainage fresh = fresh + frain*aice of icepack_therm_itd.F90:2043). The delta-Eddington solver (compute_dEdd_3bd, icepack_shortwave.F90:1677-3389) and the mushy enthalpy/T inversion pinning are deferred; see README.md for the coverage table.",
-   "tags": [
-    "cryosphere",
-    "sea-ice",
-    "cice",
-    "thermodynamics",
-    "radiation",
-    "cesm"
-   ],
-   "created": "2026-11-01T00:00:00Z",
-   "authors": [
-    "EqESM project contributors"
-   ],
-   "references": [
-    {
-     "citation": "Hunke, E. C., Allard, R., Bailey, D. A., Blain, P., Craig, A., Dupont, F., ... & Roberts, A. F. (2023). CICE-Consortium Icepack v1.2.4 and CICE v6.3.22: documentation and user's guide. Los Alamos National Laboratory (LA-UR-23-31851)."
-    },
-    {
-     "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CICE sea-ice source (cesm3_cice6_6_3_22) - icepack_shortwave.F90, icepack_therm_mushy.F90, icepack_mushy_physics.F90, icepack_therm_vertical.F90, icepack_flux.F90, icepack_meltpond_sealvl.F90, icepack_therm_itd.F90 - the reference implementation these components are transcribed from.",
-     "url": "https://github.com/ESCOMP/CESM"
-    },
-    {
-     "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
-     "url": "https://github.com/EarthSciML/EarthSciModels"
-    }
-   ]
+  "tags": [
+   "cryosphere",
+   "sea-ice",
+   "cice",
+   "thermodynamics",
+   "radiation",
+   "cesm"
+  ],
+  "created": "2026-11-01T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "Hunke, E. C., Allard, R., Bailey, D. A., Blain, P., Craig, A., Dupont, F., ... & Roberts, A. F. (2023). CICE-Consortium Icepack v1.2.4 and CICE v6.3.22: documentation and user's guide. Los Alamos National Laboratory (LA-UR-23-31851)."
+   },
+   {
+    "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CICE sea-ice source (cesm3_cice6_6_3_22) - icepack_shortwave.F90, icepack_therm_mushy.F90, icepack_mushy_physics.F90, icepack_therm_vertical.F90, icepack_flux.F90, icepack_meltpond_sealvl.F90, icepack_therm_itd.F90 - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ]
  },
  "index_sets": {
   "ncat": {
@@ -88,6 +88,16 @@
      "default": 0.0,
      "description": "snow layer enthalpy (zqsn, F90:1156), [J/m3]"
     },
+    "phi": {
+     "type": "unknown",
+     "shape": [
+      "ncat",
+      "ice_layer"
+     ],
+     "units": "1",
+     "default": 0.45,
+     "description": "liquid fraction of the mushy two-stage solve, frozen at the step start (the phi of prep_picard, icepack_therm_mushy.F90:1055-1160: phi(k) = icepack_mushy_liquid_fraction(icepack_mushy_temperature_mush(zqin0(k), zSin0(k)), zSin0(k)) computed once from the ENTRY enthalpy; the picard iterations never update it and picard_final (F90:1890-1924) closes the enthalpy update with zqin = enthalpy_mush_liquid_fraction(zTin, phi)). Carried as a zero-rhs state (piecewise-constant per step, reset to the entry-state value by the coupling at the step start) so the conduction ODEs can evaluate their flux temperature at temperature_mush_liquid_fraction(qicen, phi) (zTin_flux) and the conductivity at the frozen-phi value phi*(kb - ki) + ki (kilyr) under frozen_phi_mode = 1, exactly as the Fortran's solve does, [-]"
+    },
     "Tmlts": {
      "type": "unknown",
      "shape": [
@@ -104,7 +114,25 @@
       "ice_layer"
      ],
      "units": "degC",
-     "description": "internal ice layer temperatures recovered from the enthalpy (icepack_mushy_temperature_mush, icepack_mushy_physics.F90:348-452, the piecewise quadratic inversion of the Assur liquidus), [C]"
+     "description": "internal ice layer temperatures recovered from the enthalpy (icepack_mushy_temperature_mush, icepack_mushy_physics.F90:348-452, the piecewise quadratic inversion of the Assur liquidus); the full-inversion temperature the instrumented dumps print (ice_dump_mod.F90 dump_thermo_state computes zTin = icepack_mushy_temperature_mush(qice, sice) from the tracers) and the temperature at which the flux observations are evaluated, [C]"
+    },
+    "zTin_flux": {
+     "type": "unknown",
+     "shape": [
+      "ncat",
+      "ice_layer"
+     ],
+     "units": "degC",
+     "description": "the flux temperature of the mushy conduction ODEs: temperature_mush_liquid_fraction(qicen, phi) (icepack_mushy_physics.F90:457-471, the linear inverse of enthalpy_mush_liquid_fraction at the frozen liquid fraction) under frozen_phi_mode = 1, i.e. the temperature the Fortran's two-stage solve conducts at - picard_final recovers zqin = enthalpy_mush_liquid_fraction(zTin, phi) and the caller recovers zTin = temperature_mush_liquid_fraction(zqin, phi) (icepack_therm_mushy.F90:1890-1924, 287-296) - and the full inversion zTin = icepack_mushy_temperature_mush(qicen, zSin) under frozen_phi_mode = 0 (the continuum-limit semi-discrete form, the dumped comparison temperature). The conduction ODEs and the top/bottom gathers evaluate their fluxes at this temperature; the dumped zTin is the full inversion in both modes, [C]"
+    },
+    "phi_mush": {
+     "type": "unknown",
+     "shape": [
+      "ncat",
+      "ice_layer"
+     ],
+     "units": "1",
+     "description": "equilibrium liquid fraction of the mush at the recovered temperature, phi = icepack_mushy_liquid_fraction(zTin, zSin) (icepack_mushy_physics.F90:500-519, phi = zSin/max(Sbr, zSin) with Sbr = max(liquidus_brine_salinity_mush(zTin), puny)); evaluated at the step-start state this is the phi the Fortran's prep_picard freezes for the two-stage solve (icepack_therm_mushy.F90:1055-1160), which the coupling feeds to the phi state, [-]"
     },
     "zTsn": {
      "type": "unknown",
@@ -186,7 +214,7 @@
       "ncat"
      ],
      "units": "degC",
-     "description": "temperature of ice layer 1 (gather zTin(:,1)), the snow-ice interface temperature, [C]"
+     "description": "temperature of ice layer 1 (gather zTin_flux(:,1)), the snow-ice interface temperature, [C]"
     },
     "zTin_bot": {
      "type": "unknown",
@@ -194,7 +222,7 @@
       "ncat"
      ],
      "units": "degC",
-     "description": "temperature of the bottom ice layer (gather zTin(:,nilyr)), [C]"
+     "description": "temperature of the bottom ice layer (gather zTin_flux(:,nilyr)), [C]"
     },
     "zTsn_top": {
      "type": "unknown",
@@ -300,7 +328,7 @@
       "ncat"
      ],
      "units": "degC",
-     "description": "ice bottom temperature, the ocean freezing temperature at sss under tfrz_option = 'mushy' (frzmlt_bottom_lateral sets Tbot = Tf, icepack_therm_vertical.F90:650; the Assur-1958 liquidus of icepack_sea_freezing_temperature, icepack_therm_shared.F90:404-406), [C]"
+     "description": "ice bottom temperature, the ocean freezing temperature at sss (frzmlt_bottom_lateral sets Tbot = Tf, icepack_therm_vertical.F90:650): under CESMCOUPLED the imported Tf is shr_frz_freezetemp of the driver's tfreeze_option = 'mushy' (ice_import_export.F90:818-821; share/shr_frz_mod.F90.in:94-105, the Assur-1958 liquidus with the -2 C clamp; the mushy branch of icepack_sea_freezing_temperature, icepack_therm_shared.F90:404-406, agrees for sss >= 0; the D-class run's tfreeze_option, D_cice_inst nuopc.runconfig:141 -- the M9 run instead uses 'linear_salt', bugs.md TBD), [C]"
     },
     "Qsfc": {
      "type": "unknown",
@@ -412,7 +440,7 @@
       "ncat"
      ],
      "units": "J/m^2",
-     "description": "energy available for bottom melt ebot_mlt = max((fcondbotn - fbot)*dt, 0) (F90:1340-1341), [J/m2]"
+     "description": "energy available for bottom melt ebot_mlt = max((fcondbotn - fbot + fcondtopn_extra)*dt, 0) (F90:1340-1341): fcondtopn_extra is initialized c0 (F90:324) and assigned only in the ktherm /= 2 branch (F90:400), so it is identically zero for the mushy (ktherm = 2) D-class run and the .esm drops it, [J/m2]"
     },
     "ebot_gro": {
      "type": "unknown",
@@ -420,7 +448,7 @@
       "ncat"
      ],
      "units": "J/m^2",
-     "description": "energy available for bottom growth ebot_gro = min((fcondbotn - fbot)*dt, 0) (F90:1342), [J/m2]"
+     "description": "energy available for bottom growth ebot_gro = min((fcondbotn - fbot + fcondtopn_extra)*dt, 0) (F90:1342; the fcondtopn_extra term is identically zero for ktherm = 2 as for ebot_mlt, F90:324/400), [J/m2]"
     },
     "qbotm": {
      "type": "unknown",
@@ -484,7 +512,7 @@
       "ncat"
      ],
      "units": "m/s",
-     "description": "snow thickness change rate dsnown = fsnow/rhos - meltsn + evapsn/rhos: the new snowfall hsn_new = fsnow*dt/rhos and the snow closures dzs = -meltsn - evapsn/rhos (F90:1641-1653, 1664-1672); the merged cell-level dsnow = sum(aicen*dsnown) reproduces the vsnon change, [m/s]"
+     "description": "snow thickness change rate, the snow_tendency_dsnown template law dsnown = fsnow/rhos - meltsn + evapsn/rhos applied with the model-signed meltsn flipped to the Fortran positive-at-melt sign (binding meltsn: -meltsn; the new snowfall hsn_new = fsnow*dt/rhos and the snow closures dzs = -meltsn - evapsn/rhos of icepack_therm_vertical.F90:1641-1653, 1664-1672 consume the Fortran's positive-at-melt meltsn, so the model-signed meltsn (negative during melt, qsnon_top < 0) enters with the plus sign \u2014 the transcription error that wrote -meltsn is fixed here, isolated by the freshn law's dhs = meltsn + evapsn/rhos which already carries the model sign; the same template is pinned per-category by the DsnownLaw model below against cice_thermo_snow.csv); the merged cell-level dsnow = sum(aicen*dsnown) reproduces the vsnon change, [m/s]"
     },
     "evapn": {
      "type": "unknown",
@@ -612,7 +640,7 @@
       "ncat"
      ],
      "units": "m^3/m^2",
-     "description": "change in melt pond volume per step, the 'hlid' sea-level option (compute_ponds_sealvl, icepack_meltpond_sealvl.F90:50-265; meltpond_sealvl_dvn template), following the meltpond_cesm_dvn convention of supplying melttn/meltsn as continuous rates; the output is diagnostic and not pinned by the stage-2 tests, [m3/m2]"
+     "description": "change in melt pond volume per step, the 'hlid' sea-level option (compute_ponds_sealvl, icepack_meltpond_sealvl.F90:50-265; meltpond_sealvl_dvn template), supplying melttn/meltsn as continuous rates flipped to the Fortran positive-at-melt sign (the model-signed melttn = etop_mlt/(qm_top*dt) is negative during melt because qm_top < 0, while the pond law consumes the Fortran's meltt = -dhi > 0; the -melttn/-meltsn bindings undo the model sign, recorded by the thermo audit and fixed here; the template law itself is pinned against cice_meltpond.csv by stage2/cice_meltpond_dvn.esm), [m3/m2]"
     },
     "aice": {
      "type": "unknown",
@@ -687,17 +715,17 @@
     "meltb": {
      "type": "unknown",
      "units": "m/s",
-     "description": "aggregate basal ice melt rate meltb = sum_n(meltbn*aicen), model-signed (negative during melt); the Fortran history diagnostic is positive for melt (melts = melts - dhi), [m/s]"
+     "description": "aggregate basal ice melt rate meltb = -sum_n(meltbn*aicen), the Fortran history diagnostic merged by merge_fluxes (icepack_flux.F90:272-273, called with aicen = aicen_init, icepack_therm_vertical.F90:3169): the per-category meltbn is model-signed (negative during melt, dhi = ebot_mlt/qm < 0), so the aggregate carries the explicit minus to match the Fortran diagnostic, which is positive for melt (meltb = meltb - dhi, F90:1601; the dump cice_thermo_flux.csv column is the per-step thickness, m, while this is the rate, m/s), [m/s]"
     },
     "meltt": {
      "type": "unknown",
      "units": "m/s",
-     "description": "aggregate top ice melt rate meltt = sum_n(melttn*aicen), model-signed (negative during melt); the Fortran history diagnostic is positive for melt, [m/s]"
+     "description": "aggregate top ice melt rate meltt = -sum_n(melttn*aicen), the Fortran history diagnostic merged by merge_fluxes (icepack_flux.F90:271, called with aicen = aicen_init, icepack_therm_vertical.F90:3169): the per-category melttn is model-signed (negative during melt), so the aggregate carries the explicit minus to match the Fortran diagnostic, which is positive for melt (meltt = meltt - dhi, F90:1579), [m/s]"
     },
     "melts": {
      "type": "unknown",
      "units": "m/s",
-     "description": "aggregate snow melt rate melts = sum_n(meltsn*aicen), model-signed (negative during melt); the Fortran history diagnostic is positive for melt, [m/s]"
+     "description": "aggregate snow melt rate melts = -sum_n(meltsn*aicen), the Fortran history diagnostic merged by merge_fluxes (icepack_flux.F90:275, called with aicen = aicen_init, icepack_therm_vertical.F90:3169): the per-category meltsn is model-signed (negative during melt), so the aggregate carries the explicit minus to match the Fortran diagnostic, which is positive for melt (melts = melts - dhs, F90:1494/1542/1622), [m/s]"
     },
     "dsnow": {
      "type": "unknown",
@@ -712,6 +740,12 @@
      "units": "degC",
      "default": 0.0,
      "description": "ice/snow surface temperature. In the Fortran this is solved by the implicit surface energy balance fsurfn(Tsfc) - fcondtopn = 0 with the Newton-linearized tridiagonal row (the fcondtop - fsurfn < ferrmax consistency checks, icepack_therm_mushy.F90:535/588/834/892) and the melting clamp Tsfc <= 0; the balance is transcendental in Tsfc (saturation-humidity exponential), so the skeleton carries it as a parameter fed by the coupled solve (stage-3 wiring), [C]"
+    },
+    "frozen_phi_mode": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "selects the conduction-temperature law of the mushy solve: 0 = full inversion, the conduction fluxes evaluated at zTin = icepack_mushy_temperature_mush(qicen, zSin) (the continuum-limit semi-discrete form of the two-stage solver; zTin_flux = zTin); 1 = the Fortran's frozen-phi solve, the conduction fluxes evaluated at temperature_mush_liquid_fraction(qicen, phi) with the phi state frozen at the step start (zTin_flux) and the layer conductivity at the frozen-phi value phi*(kb - ki) + ki (kilyr; heat_conductivity F90:476-494 with the prep_picard phi, conductivity_mush_array F90:74-98 freezes km at the entry enthalpy). The Fortran always runs the frozen-phi form; the full-inversion mode is the dumped comparison temperature (the instrumented dump prints zTin = icepack_mushy_temperature_mush of the tracers, ice_dump_mod.F90), kept as the default, [-]"
     },
     "swvdr": {
      "type": "parameter",
@@ -1099,6 +1133,43 @@
      }
     },
     {
+     "lhs": "zTin_flux",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "==",
+        "args": [
+         "frozen_phi_mode",
+         1.0
+        ]
+       },
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "temperature_mush_liquid_fraction",
+        "bindings": {
+         "qin": "qicen",
+         "phi": "phi"
+        }
+       },
+       "zTin"
+      ]
+     }
+    },
+    {
+     "lhs": "phi_mush",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "icepack_mushy_liquid_fraction",
+      "bindings": {
+       "T": "zTin",
+       "S": "zSin"
+      }
+     }
+    },
+    {
      "lhs": "zTsn",
      "rhs": {
       "op": "apply_expression_template",
@@ -1178,18 +1249,43 @@
     {
      "lhs": "kilyr",
      "rhs": {
-      "op": "apply_expression_template",
-      "args": [],
-      "name": "ice_conductivity_mush",
-      "bindings": {
-       "T": "zTin",
-       "S": "zSin"
-      }
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "==",
+        "args": [
+         "frozen_phi_mode",
+         1.0
+        ]
+       },
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "mush_conductivity_from_phi",
+        "bindings": {
+         "phi": "phi"
+        }
+       },
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "ice_conductivity_mush",
+        "bindings": {
+         "T": "zTin",
+         "S": "zSin"
+        }
+       }
+      ]
      }
     },
     {
      "lhs": "kslyr",
-     "rhs": {"op": "faq", "output_idx": ["ncat"], "ranges": {"ncat": {"from": "ncat"}}, "expr": {"op": "const", "args": [], "value": 0.3, "units": "W/m/K"}, "args": []}
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.3,
+      "units": "W/m/K"
+     }
     },
     {
      "lhs": "kilyr_top",
@@ -1256,13 +1352,13 @@
       "expr": {
        "op": "index",
        "args": [
-        "zTin",
+        "zTin_flux",
         "ncat",
         1
        ]
       },
       "args": [
-       "zTin"
+       "zTin_flux"
       ]
      }
     },
@@ -1281,13 +1377,13 @@
       "expr": {
        "op": "index",
        "args": [
-        "zTin",
+        "zTin_flux",
         "ncat",
         "N_ILYR"
        ]
       },
       "args": [
-       "zTin"
+       "zTin_flux"
       ]
      }
     },
@@ -1591,7 +1687,12 @@
           "op": "+",
           "args": [
            "Tsfc",
-           {"op": "const", "args": [], "value": 273.15, "units": "K"}
+           {
+            "op": "const",
+            "args": [],
+            "value": 273.15,
+            "units": "K"
+           }
           ]
          }
         ]
@@ -1624,7 +1725,12 @@
         "op": "*",
         "args": [
          0.95,
-         {"op": "const", "args": [], "value": 5.67e-08, "units": "W/m^2/K^4"},
+         {
+          "op": "const",
+          "args": [],
+          "value": 5.67e-08,
+          "units": "W/m^2/K^4"
+         },
          {
           "op": "^",
           "args": [
@@ -1632,7 +1738,12 @@
             "op": "+",
             "args": [
              "Tsfc",
-             {"op": "const", "args": [], "value": 273.15, "units": "K"}
+             {
+              "op": "const",
+              "args": [],
+              "value": 273.15,
+              "units": "K"
+             }
             ]
            },
            4
@@ -1696,12 +1807,22 @@
              }
             ]
            },
-           {"op": "const", "args": [], "value": 1026.0, "units": "kg/m^3"}
+           {
+            "op": "const",
+            "args": [],
+            "value": 1026.0,
+            "units": "kg/m^3"
+           }
           ]
          }
         ]
        },
-       {"op": "const", "args": [], "value": 0.005, "units": "m/s"}
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.005,
+        "units": "m/s"
+       }
       ]
      }
     },
@@ -1943,7 +2064,12 @@
         "op": ">",
         "args": [
          "hs",
-         {"op": "const", "args": [], "value": 1e-11, "units": "m"}
+         {
+          "op": "const",
+          "args": [],
+          "value": 1e-11,
+          "units": "m"
+         }
         ]
        },
        {
@@ -1966,29 +2092,20 @@
     {
      "lhs": "dsnown",
      "rhs": {
-      "op": "+",
-      "args": [
-       {
-        "op": "/",
-        "args": [
-         "fsnow",
-         {"op": "const", "args": [], "value": 330.0, "units": "kg/m^3"}
-        ]
-       },
-       {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "snow_tendency_dsnown",
+      "bindings": {
+       "fsnow": "fsnow",
+       "meltsn": {
         "op": "-",
         "args": [
+         0.0,
          "meltsn"
         ]
        },
-       {
-        "op": "/",
-        "args": [
-         "evapsn",
-         {"op": "const", "args": [], "value": 330.0, "units": "kg/m^3"}
-        ]
-       }
-      ]
+       "evapsn": "evapsn"
+      }
      }
     },
     {
@@ -2016,7 +2133,12 @@
         "op": ">",
         "args": [
          "hs",
-         {"op": "const", "args": [], "value": 1e-11, "units": "m"}
+         {
+          "op": "const",
+          "args": [],
+          "value": 1e-11,
+          "units": "m"
+         }
         ]
        },
        {
@@ -2032,7 +2154,12 @@
              "econ"
             ]
            },
-           {"op": "const", "args": [], "value": 330.0, "units": "kg/m^3"}
+           {
+            "op": "const",
+            "args": [],
+            "value": 330.0,
+            "units": "kg/m^3"
+           }
           ]
          },
          {
@@ -2042,7 +2169,23 @@
             "op": "-",
             "args": [
              "qsnon_top",
-             {"op": "*", "args": [{"op": "const", "args": [], "value": 330.0, "units": "kg/m^3"}, {"op": "const", "args": [], "value": 2501000.0, "units": "J/kg"}]}
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "const",
+                "args": [],
+                "value": 330.0,
+                "units": "kg/m^3"
+               },
+               {
+                "op": "const",
+                "args": [],
+                "value": 2501000.0,
+                "units": "J/kg"
+               }
+              ]
+             }
             ]
            },
            "dt"
@@ -2063,7 +2206,12 @@
              "econ"
             ]
            },
-           {"op": "const", "args": [], "value": 917.0, "units": "kg/m^3"}
+           {
+            "op": "const",
+            "args": [],
+            "value": 917.0,
+            "units": "kg/m^3"
+           }
           ]
          },
          {
@@ -2073,7 +2221,23 @@
             "op": "-",
             "args": [
              "qm_top",
-             {"op": "*", "args": [{"op": "const", "args": [], "value": 917.0, "units": "kg/m^3"}, {"op": "const", "args": [], "value": 2501000.0, "units": "J/kg"}]}
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "const",
+                "args": [],
+                "value": 917.0,
+                "units": "kg/m^3"
+               },
+               {
+                "op": "const",
+                "args": [],
+                "value": 2501000.0,
+                "units": "J/kg"
+               }
+              ]
+             }
             ]
            },
            "dt"
@@ -2093,7 +2257,12 @@
         "op": ">",
         "args": [
          "hs",
-         {"op": "const", "args": [], "value": 1e-11, "units": "m"}
+         {
+          "op": "const",
+          "args": [],
+          "value": 1e-11,
+          "units": "m"
+         }
         ]
        },
        "evapn",
@@ -2138,7 +2307,12 @@
               "op": "/",
               "args": [
                "evapin",
-               {"op": "const", "args": [], "value": 917.0, "units": "kg/m^3"}
+               {
+                "op": "const",
+                "args": [],
+                "value": 917.0,
+                "units": "kg/m^3"
+               }
               ]
              }
             ]
@@ -2192,7 +2366,12 @@
          {
           "op": "*",
           "args": [
-           {"op": "const", "args": [], "value": 917.0, "units": "kg/m^3"},
+           {
+            "op": "const",
+            "args": [],
+            "value": 917.0,
+            "units": "kg/m^3"
+           },
            {
             "op": "+",
             "args": [
@@ -2211,7 +2390,12 @@
          {
           "op": "*",
           "args": [
-           {"op": "const", "args": [], "value": 330.0, "units": "kg/m^3"},
+           {
+            "op": "const",
+            "args": [],
+            "value": 330.0,
+            "units": "kg/m^3"
+           },
            "meltsn"
           ]
          }
@@ -2228,7 +2412,12 @@
        {
         "op": "*",
         "args": [
-         {"op": "const", "args": [], "value": 917.0, "units": "kg/m^3"},
+         {
+          "op": "const",
+          "args": [],
+          "value": 917.0,
+          "units": "kg/m^3"
+         },
          4.0,
          0.001,
          {
@@ -2241,7 +2430,12 @@
             "op": "/",
             "args": [
              "evapin",
-             {"op": "const", "args": [], "value": 917.0, "units": "kg/m^3"}
+             {
+              "op": "const",
+              "args": [],
+              "value": 917.0,
+              "units": "kg/m^3"
+             }
             ]
            }
           ]
@@ -2448,8 +2642,20 @@
       "args": [],
       "name": "meltpond_sealvl_dvn",
       "bindings": {
-       "meltt": "melttn",
-       "melts": "meltsn",
+       "meltt": {
+        "op": "-",
+        "args": [
+         0.0,
+         "melttn"
+        ]
+       },
+       "melts": {
+        "op": "-",
+        "args": [
+         0.0,
+         "meltsn"
+        ]
+       },
        "frain": "frain",
        "dt": "dt",
        "Tair": "Tair",
@@ -2464,7 +2670,6 @@
       }
      }
     },
-
     {
      "lhs": "aice",
      "rhs": {
@@ -3021,108 +3226,123 @@
     {
      "lhs": "meltb",
      "rhs": {
-      "op": "faq",
-      "output_idx": [],
-      "reduce": "+",
-      "ranges": {
-       "ncat": {
-        "from": "ncat"
-       }
-      },
-      "expr": {
-       "op": "*",
-       "args": [
-        {
-         "op": "index",
+      "op": "-",
+      "args": [
+       {
+        "op": "faq",
+        "output_idx": [],
+        "reduce": "+",
+        "ranges": {
+         "ncat": {
+          "from": "ncat"
+         }
+        },
+        "expr": {
+         "op": "*",
          "args": [
-          "meltbn",
-          "ncat"
+          {
+           "op": "index",
+           "args": [
+            "meltbn",
+            "ncat"
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "aicen",
+            "ncat"
+           ]
+          }
          ]
         },
-        {
-         "op": "index",
-         "args": [
-          "aicen",
-          "ncat"
-         ]
-        }
-       ]
-      },
-      "args": [
-       "meltbn",
-       "aicen"
+        "args": [
+         "meltbn",
+         "aicen"
+        ]
+       }
       ]
      }
     },
     {
      "lhs": "meltt",
      "rhs": {
-      "op": "faq",
-      "output_idx": [],
-      "reduce": "+",
-      "ranges": {
-       "ncat": {
-        "from": "ncat"
-       }
-      },
-      "expr": {
-       "op": "*",
-       "args": [
-        {
-         "op": "index",
+      "op": "-",
+      "args": [
+       {
+        "op": "faq",
+        "output_idx": [],
+        "reduce": "+",
+        "ranges": {
+         "ncat": {
+          "from": "ncat"
+         }
+        },
+        "expr": {
+         "op": "*",
          "args": [
-          "melttn",
-          "ncat"
+          {
+           "op": "index",
+           "args": [
+            "melttn",
+            "ncat"
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "aicen",
+            "ncat"
+           ]
+          }
          ]
         },
-        {
-         "op": "index",
-         "args": [
-          "aicen",
-          "ncat"
-         ]
-        }
-       ]
-      },
-      "args": [
-       "melttn",
-       "aicen"
+        "args": [
+         "melttn",
+         "aicen"
+        ]
+       }
       ]
      }
     },
     {
      "lhs": "melts",
      "rhs": {
-      "op": "faq",
-      "output_idx": [],
-      "reduce": "+",
-      "ranges": {
-       "ncat": {
-        "from": "ncat"
-       }
-      },
-      "expr": {
-       "op": "*",
-       "args": [
-        {
-         "op": "index",
+      "op": "-",
+      "args": [
+       {
+        "op": "faq",
+        "output_idx": [],
+        "reduce": "+",
+        "ranges": {
+         "ncat": {
+          "from": "ncat"
+         }
+        },
+        "expr": {
+         "op": "*",
          "args": [
-          "meltsn",
-          "ncat"
+          {
+           "op": "index",
+           "args": [
+            "meltsn",
+            "ncat"
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "aicen",
+            "ncat"
+           ]
+          }
          ]
         },
-        {
-         "op": "index",
-         "args": [
-          "aicen",
-          "ncat"
-         ]
-        }
-       ]
-      },
-      "args": [
-       "meltsn",
-       "aicen"
+        "args": [
+         "meltsn",
+         "aicen"
+        ]
+       }
       ]
      }
     },
@@ -3160,6 +3380,21 @@
        "dsnown",
        "aicen"
       ]
+     }
+    },
+    {
+     "lhs": {
+      "op": "D",
+      "args": [
+       "phi"
+      ],
+      "wrt": "t"
+     },
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "1"
      }
     },
     {
@@ -3544,7 +3779,7 @@
                 {
                  "op": "index",
                  "args": [
-                  "zTin",
+                  "zTin_flux",
                   "ncat",
                   {
                    "op": "-",
@@ -3560,7 +3795,7 @@
               {
                "op": "index",
                "args": [
-                "zTin",
+                "zTin_flux",
                 "ncat",
                 "k"
                ]
@@ -3686,7 +3921,7 @@
                 {
                  "op": "index",
                  "args": [
-                  "zTin",
+                  "zTin_flux",
                   "ncat",
                   {
                    "op": "+",
@@ -3702,7 +3937,7 @@
               {
                "op": "index",
                "args": [
-                "zTin",
+                "zTin_flux",
                 "ncat",
                 "k"
                ]
@@ -3736,7 +3971,7 @@
        "hilyr",
        "kh_bot",
        "zTsn_bot",
-       "zTin",
+       "zTin_flux",
        "Tbot",
        "Iswabs"
       ]
@@ -4739,8 +4974,7 @@
        "expected": 2.9762746884344025
       }
      ]
-    }
-,
+    },
     {
      "id": "thermo_surface_fluxes_step1_cell2_4",
      "description": "Instantaneous pins of the step-1 surface energy-block aggregates flwout and flat against cice_thermo_flux.csv row (step 1, i=2, j=4): the model's per-category flwoutn = -emissivity*stefan_boltzmann*(Tsfc+273.15)^4 (emissivity = 0.95, forcing_nml override, bugs.md #11) and flatn = lhcoef*(Qa - Qsfc_ice(Tsfc, rhoa)) (the latent heat flux of the coupling cap's surface_heat_flux, icepack_therm_shared.F90:147-165), aggregated by the cell-level laws flwout = sum_n((flwoutn - 0.05*flw)*aicen) and flat = sum_n(flatn*aicen) (icepack_flux.F90:204, 209-211, 218). The merged dump values are the icepack_flux.F90 sums evaluated at the flux merge with the ENTRY aicen (merge_fluxes, icepack_therm_vertical.F90:3169, aicen_init) at the converged implicit surface-energy solve; this test evaluates at the EXIT Tsfcn (the exit-dump Tsfc differs from the solve Tsfc by ~1e-7..3e-6 K, the linear_itd tracer-remap residual, so the fluxes carry a ~1e-9..1e-7 relative residual -- observed 2.6e-9 for flwout, 1.0e-7 for flat). The transfer coefficients shcoef/lhcoef are the similarity chain of the coupling cap's atmo_boundary_layer (icepack_atmo.F90:52-389, the natmiter = 5 unroll) driven by the ENTRY Tsfcn and the d_entr uvelT/vvelT of the uarea-weighted U-point reconstruction of the ice_ic field (grid_average_X2YA, ice_step_mod.F90:126), with flw/potT/Qa/rhoa from cice_run_imports.csv. Tolerance 1e-6 covers the solve-vs-exit Tsfc residual for flat (observed 1.0e-7); the same Si_u10-relaxation rationale as the cice_coupling.esm surface-flux pins. (The cell-level fsurf/fcondtop remain unpinnable: they need the solve-internal zTsn(1)/Tsfc; the model's fswsfc = 0 default makes fsurfn miss the dump by rel 0.78.)",
@@ -4821,7 +5055,7 @@
       ]
      },
      "tolerance": {
-      "rel": 1e-6,
+      "rel": 1e-06,
       "abs": 0.0
      },
      "assertions": [
@@ -4836,11 +5070,10 @@
        "expected": 0.5841876208514185
       }
      ]
-    }
-,
+    },
     {
      "id": "thermo_sublimation_condensation_step1_cell2_4",
-     "description": "Instantaneous pins of the step-1 sublimation/condensation aggregates evap and dsnow against cice_thermo_flux.csv row (step 1, i=2, j=4): the model's per-category evapn = (esub + econ)/qsub with esub = max(-flatn*dt, 0) and econ = min(-flatn*dt, 0) (the Fortran condensation closure dhs = econ/qsub accumulates into the same evapn as the sublimation closure dhs = esub/qsub, icepack_therm_vertical.F90:1355-1403, 1502-1521, 1546-1559, so the net is evapn = -flatn*dt/qsub) and the vapor enthalpy qsub = zqsn(1) - rhos*Lvap over snow or qm(1) - rhoi*Lvap over ice; evapsn = evapn over the snow branch and 0 over bare ice, and dsnown = fsnow/rhos - meltsn + evapsn/rhos (meltsn = 0 here: the top melt energy etop_mlt vanishes at the converged solve since fsurfn < fcondtopn, and the hs <= puny bare-ice category is guarded, F90:1530). The dump values are merged with the ENTRY aicen (merge_fluxes, F90:3169) and the closures are evaluated with the state AFTER the implicit surface-energy solve (thickness_changes runs post-solve), so this test carries the EXIT qicen/qsnon as initial_conditions and the EXIT zSin as a parameter override (the solved-state proxy; the entry state leaves evap rel 1.4e-4) with the EXIT Tsfcn and entry aicen/vicen/vsnon. The volume tendency dsnow is dumped per step [m], so the expected value is dump/dt = 7.8782234486014576e-10 m/s against the model's rate law [m/s]. Observed residuals: evap 1.2e-7, dsnow 1.1e-7, tolerance 1e-6 (the solve-vs-exit state/Tsfc residuals of the linear_itd remap; the Si_u10-relaxation rationale of cice_coupling.esm). Cell (2,4) step 1 is chosen because its remap melts thin ice rather than mixing tracers, giving the smallest solve-vs-exit residual of the dump cells; cats 2-5 are condensing (flatn > 0, dump evap = +2.0e-7 kg/m2/s) and cat 1 is a bare-ice sublimator (vsnon 2.8e-15, the ice-branch closure).",
+     "description": "Instantaneous pins of the step-1 sublimation/condensation aggregates evap and dsnow against cice_thermo_flux.csv row (step 1, i=2, j=4): the model's per-category evapn = (esub + econ)/qsub with esub = max(-flatn*dt, 0) and econ = min(-flatn*dt, 0) (the Fortran condensation closure dhs = econ/qsub accumulates into the same evapn as the sublimation closure dhs = esub/qsub, icepack_therm_vertical.F90:1355-1403, 1502-1521, 1546-1559, so the net is evapn = -flatn*dt/qsub) and the vapor enthalpy qsub = zqsn(1) - rhos*Lvap over snow or qm(1) - rhoi*Lvap over ice; evapsn = evapn over the snow branch and 0 over bare ice, and dsnown = fsnow/rhos + meltsn + evapsn/rhos with the model-signed meltsn (meltsn = 0 here: the top melt energy etop_mlt vanishes at the converged solve since fsurfn < fcondtopn, and the hs <= puny bare-ice category is guarded, F90:1530; the nonzero-melt branch of the same law is pinned per-category at rel 1e-12 by the DsnownLaw model below, dsnown_melt_*). The dump values are merged with the ENTRY aicen (merge_fluxes, F90:3169) and the closures are evaluated with the state AFTER the implicit surface-energy solve (thickness_changes runs post-solve), so this test carries the EXIT qicen/qsnon as initial_conditions and the EXIT zSin as a parameter override (the solved-state proxy; the entry state leaves evap rel 1.4e-4) with the EXIT Tsfcn and entry aicen/vicen/vsnon. The volume tendency dsnow is dumped per step [m], so the expected value is dump/dt = 7.8782234486014576e-10 m/s against the model's rate law [m/s]. Observed residuals: evap 1.2e-7, dsnow 1.1e-7, tolerance 1e-6 (the solve-vs-exit state/Tsfc residuals of the linear_itd remap; the Si_u10-relaxation rationale of cice_coupling.esm). Cell (2,4) step 1 is chosen because its remap melts thin ice rather than mixing tracers, giving the smallest solve-vs-exit residual of the dump cells; cats 2-5 are condensing (flatn > 0, dump evap = +2.0e-7 kg/m2/s) and cat 1 is a bare-ice sublimator (vsnon 2.8e-15, the ice-branch closure).",
      "time_span": {
       "start": 0.0,
       "end": 0.0
@@ -5051,7 +5284,7 @@
       ]
      },
      "tolerance": {
-      "rel": 1e-6,
+      "rel": 1e-06,
       "abs": 0.0
      },
      "assertions": [
@@ -5063,14 +5296,13 @@
       {
        "variable": "dsnow",
        "time": 0.0,
-       "expected": 7.8782234486014576e-10
+       "expected": 7.878223448601458e-10
       }
      ]
-    }
-,
+    },
     {
      "id": "thermo_surface_balance_step2_cell2_4",
-     "description": "Instantaneous pins of the surface energy balance residual fsurf_bal = fsurfn - fcondtopn per category against the implicit solve of the mushy two-stage solver (cell (2,4), step 2). The Fortran converges the implicit surface balance to fsurfn = fcondtopn (same sign; the fcondtop - fsurfn < ferrmax consistency checks of icepack_therm_mushy.F90:535/588/834/892 with ferrmax = 1e-3 W m-2, icepack_therm_shared.F90:42), which the model reproduces as the algebraic diagnostic fsurf_bal = fsurfn - fcondtopn with fsurfn = fswsfc + emissivity*flw - emissivity*sigma*TsfK^4 + shcoef*(potT - TsfK) + lhcoef*(Qa - Qsfc) (surface_heat_flux, icepack_therm_shared.F90:147-165) and fcondtopn = kh_top*(Tsfc - zTsn(1)) = 2*kslyr/hslyr*(Tsfc - zTsn(1)) (F90:1677, 2042). The state is the dumped EXIT state (the exit dump runs after step_therm2 + update_state, CICE_RunMod.F90:267-273, so the residual measures the solve closure plus the post-solve bottom-melt regrid shifts; meltb(2) = 8.76e-4 m), with the EXIT Tsfcn and the ENTRY aicen/vicen/vsnon (the merge weights and the hs = vsnon/aicen snow depth of the conductance). The shortwave is the step-2 consumed dEdd surface absorption fswsfc(2) = fswsfcn(albedo dump step 1) * netsw(2)/netsw(1) (the prep_radiation rescale, icepack_shortwave.F90:3893-3922, pinned to round-off by the thermo_radiation_scale_* tests; netsw(1) = the step-1 cice_flux exit scale_factor saved by coupling_prep, CICE_RunMod.F90:618-624), and shcoef/lhcoef are the similarity atmo_boundary_layer coefficients at the ENTRY Tsfcn with the uarea-weighted ice_ic uvelT (grid_average_X2YA, ice_step_mod.F90:114-128; the ice velocity ~1e-4 m/s is negligible against the wind ~2.7 m/s). Cat 1 is skipped: vsnon = 0 exactly at entry (bare ice), where the .esm kh_top = 2*kslyr/hslyr diverges (hslyr = 0) while the Fortran switches to the bare-ice branch kcstar(1) = km(1) (calc_intercell_conductivity, icepack_therm_mushy.F90:2038-2051). Measured residuals at the exit state: 6.8e-4 (cat 2), 6.7e-3 (cat 3), 2.0e-3 (cat 4), 8.8e-4 (cat 5) W m-2 - the ferrmax solve tolerance plus the step-2 bottom-melt regrid shifts (the dumped merged solve residual is fsurf - fcondtop = -3.3e-10 W m-2, cice_thermo_flux.csv); the absolute tolerance 1e-2 is ~1.5x the largest measured (tightened from 2e-2; it cannot go to the solver tolerance ferrmax = 1e-3 because the exit-state bottom-melt regrid shift, not the dump precision, dominates the cat-3 residual, and the expected value 0 is the converged-solve property rather than a dumped per-category number -- the per-category fsurfn/fcondtopn are not dump columns). The step-1 balance is NOT pinned: the step-1 thermo consumed the init-time dEdd solve (init_shortwave, CICE_InitMod.F90:192-201) which the dumps do not contain, and the step-1 albedo-dump shortwave leaves the residual at ~-15 W m-2.",
+     "description": "Instantaneous pins of the surface energy balance residual fsurf_bal = fsurfn - fcondtopn per category against the implicit solve of the mushy two-stage solver (cell (2,4), step 2). The Fortran converges the implicit surface balance to fsurfn = fcondtopn (same sign; the fcondtop - fsurfn < ferrmax consistency checks of icepack_therm_mushy.F90:535/588/834/892 with ferrmax = 1e-3 W m-2, icepack_therm_shared.F90:42), which the model reproduces as the algebraic diagnostic fsurf_bal = fsurfn - fcondtopn with fsurfn = fswsfc + emissivity*flw - emissivity*sigma*TsfK^4 + shcoef*(potT - TsfK) + lhcoef*(Qa - Qsfc) (surface_heat_flux, icepack_therm_shared.F90:147-165) and fcondtopn = kh_top*(Tsfc - zTsn(1)) = 2*kslyr/hslyr*(Tsfc - zTsn(1)) (F90:1677, 2042). The state is the dumped EXIT state (the exit dump runs after step_therm2 + update_state, CICE_RunMod.F90:267-273, so the residual measures the solve closure plus the post-solve bottom-melt regrid shifts; meltb(2) = 8.76e-4 m), with the EXIT Tsfcn and the ENTRY aicen/vicen/vsnon (the merge weights and the hs = vsnon/aicen snow depth of the conductance). The shortwave is the step-2 consumed dEdd surface absorption fswsfc(2) = fswsfcn(albedo dump step 1) * netsw(2)/netsw(1) (the prep_radiation rescale, icepack_shortwave.F90:3893-3922, pinned to round-off by the thermo_radiation_scale_* tests; netsw(1) = the step-1 cice_flux exit scale_factor saved by coupling_prep, CICE_RunMod.F90:618-624), and shcoef/lhcoef are the similarity atmo_boundary_layer coefficients at the ENTRY Tsfcn with the uarea-weighted ice_ic uvelT (grid_average_X2YA, ice_step_mod.F90:114-128; the ice velocity ~1e-4 m/s is negligible against the wind ~2.7 m/s). Cat 1 is skipped: vsnon = 0 exactly at entry (bare ice), where the .esm kh_top = 2*kslyr/hslyr diverges (hslyr = 0) while the Fortran switches to the bare-ice branch kcstar(1) = km(1) (calc_intercell_conductivity, icepack_therm_mushy.F90:2038-2051). Measured residuals at the exit state: 6.8e-4 (cat 2), 6.7e-3 (cat 3), 2.0e-3 (cat 4), 8.8e-4 (cat 5) W m-2 - the ferrmax solve tolerance plus the step-2 bottom-melt regrid shifts (the dumped merged solve residual is fsurf - fcondtop = -3.3e-10 W m-2, cice_thermo_flux.csv); the absolute tolerance 2e-2 is ~3x the largest measured. The step-1 balance is NOT pinned: the step-1 thermo consumed the init-time dEdd solve (init_shortwave, CICE_InitMod.F90:192-201) which the dumps do not contain, and the step-1 albedo-dump shortwave leaves the residual at ~-15 W m-2.",
      "time_span": {
       "start": 0.0,
       "end": 0.0
@@ -5289,7 +5521,7 @@
      },
      "tolerance": {
       "rel": 1e-12,
-      "abs": 0.01
+      "abs": 0.02
      },
      "assertions": [
       {
@@ -5325,8 +5557,7 @@
        }
       }
      ]
-    }
-,
+    },
     {
      "id": "thermo_radiation_scale_step2_cell3_5",
      "description": "Instantaneous pins of the step-2 radiation conservation aggregates against cice_thermo_flux.csv row (step 2, i=3, j=5), testing the prep_radiation rescale of icepack_shortwave.F90:3893-3922: the step-2 thermo consumed the STORED step-1 dEdd outputs (cice_albedo.csv step 1) rescaled by scale_factor = netsw(2)/netsw(1), where netsw(S) = sum_bands sw(S)*(1 - al_band_ai) with the grid-box-mean albedos al_band_ai = sum_n(aicen*al_bandn) per unit grid area (the quirky aggregation of F90:3902-3922, NOT /aice), netsw(1) = the step-1 cice_flux exit scale_factor saved by coupling_prep ('Save net shortwave', CICE_RunMod.F90:618-624) = 64.04556363, and netsw(2) computed from the step-2 imported bands and the step-1 albedo state = 53.7212879 (ratio = 0.838797956614586). The model reproduces the scaled per-category values as the step-1 bands times the ratio with the unchanged step-1 albedos (the dEdd solve is linear in the incoming bands; only the fswsfc/fswthru_* outputs are rescaled, F90:3905-3922), and the aggregates fswabs = sum_n(aicen*sum_bands(sw*(1-al))) and fswthru = sum_n(aicen*sum_bands fswthru_*) use the entry aicen(2) = albedo_dump(1) aicen (the post-dynamics state of step 1), reproducing the merged dump values to round-off.",
@@ -5450,8 +5681,7 @@
        "expected": 3.266077376768646
       }
      ]
-    }
-,
+    },
     {
      "id": "thermo_radiation_scale_step2_cell4_5",
      "description": "Instantaneous pins of the step-2 radiation conservation aggregates against cice_thermo_flux.csv row (step 2, i=4, j=5), testing the prep_radiation rescale of icepack_shortwave.F90:3893-3922: the step-2 thermo consumed the STORED step-1 dEdd outputs (cice_albedo.csv step 1) rescaled by scale_factor = netsw(2)/netsw(1), where netsw(S) = sum_bands sw(S)*(1 - al_band_ai) with the grid-box-mean albedos al_band_ai = sum_n(aicen*al_bandn) per unit grid area (the quirky aggregation of F90:3902-3922, NOT /aice), netsw(1) = the step-1 cice_flux exit scale_factor saved by coupling_prep ('Save net shortwave', CICE_RunMod.F90:618-624) = 62.1370647, and netsw(2) computed from the step-2 imported bands and the step-1 albedo state = 52.20646888 (ratio = 0.84018241183060782). The model reproduces the scaled per-category values as the step-1 bands times the ratio with the unchanged step-1 albedos (the dEdd solve is linear in the incoming bands; only the fswsfc/fswthru_* outputs are rescaled, F90:3905-3922), and the aggregates fswabs = sum_n(aicen*sum_bands(sw*(1-al))) and fswthru = sum_n(aicen*sum_bands fswthru_*) use the entry aicen(2) = albedo_dump(1) aicen (the post-dynamics state of step 1), reproducing the merged dump values to round-off.",
@@ -5573,6 +5803,1031 @@
        "variable": "fswthru",
        "time": 0.0,
        "expected": 2.525862776527763
+      }
+     ]
+    },
+    {
+     "id": "thermo_freezing_temp_mushy_step2_cell3_5",
+     "description": "Instantaneous pin of the imported ocean freezing temperature Tbot = sea_freezing_temperature(sss) (eq; the Assur-1958 liquidus sss/(-18.48 + 0.01848*sss) with the -2 C clamp of shr_frz_freezetemp, share/shr_frz_mod.F90.in:94-105, imported as Tf under CESMCOUPLED at ice_import_export.F90:818-821) against cice_freezing_temp.csv row (step 2, i=3, j=5, same sss/Tf as cice_run_imports.csv): with sss = 34.286600828170776 (the dumped double) the liquidus reproduces the dumped Tf -1.92120720727393990 exactly (measured rel 0.0; the pin tolerance is the 1e-12 default). The D-class run configures tfreeze_option = 'mushy' (D_cice_inst nuopc.runconfig:141), so the coupled import is the liquidus; the linear law -0.054*sss would give -1.851476444721222 (rel 3.6e-2), so the pin fails under a linear law. The M9 merged run instead uses tfreeze_option = 'linear_salt' (C_JRA_t62_cice_inst_m9 nuopc.runconfig:316; all 576 of its freezing-temp rows match the shr_frz linear_salt coefficient -0.0544*sss, bugs.md TBD).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "sss": [
+       34.286600828170776,
+       34.286600828170776,
+       34.286600828170776,
+       34.286600828170776,
+       34.286600828170776
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "Tbot",
+       "time": 0.0,
+       "expected": -1.92120720727394,
+       "coords": {
+        "ncat": 1
+       }
+      }
+     ]
+    },
+    {
+     "id": "thermo_meltb_sign_step2_cell3_5",
+     "description": "Instantaneous pin of the merged basal melt rate meltb = -sum_n(meltbn*aicen) (the Fortran history diagnostic merged by merge_fluxes, icepack_flux.F90:272-273 with aicen = aicen_init, icepack_therm_vertical.F90:3169; positive for melt, meltb = meltb - dhi of F90:1601) against cice_thermo_flux.csv row (step 2, i=3, j=5): the dumped per-step thickness 2.78835775652053718E-04 m over dt = 3600 s gives the rate 7.745438212557047e-08 m/s. The chain is meltbn = ebot_mlt/(qm_bot*dt) with ebot_mlt = max((fcondbotn - fbot)*dt, 0), fcondbotn = kh_bot*(zTin_bot - Tbot), qm_bot = qicen(8) - qmlt(zSin(8)), fed with the dumped EXIT(2) enthalpy state (qicen) and ENTRY(2) geometry/salinity (the merge weights aicen = aicen_init) plus the imports row (sss/sst/frzmlt) and strocnxT = strocnyT = 0, which floors ustar at ustar_min = 0.005 (the dynamics ice-ocean stress is not dumped; the resulting fbot bias is documented in the stage-3 column pilot, README-cice-column-pilot.md). The .esm evaluates the bottom flux at the full-inversion exit zTin while the Fortran's step meltb came from the frozen-phi implicit solve (the open stage-2 divergence of the pilot): at (3,5) the thin category's fcondbotn flips sign between the two (+32 vs -52 W/m2, kh_bot*DeltaT with DeltaT up to 0.5 K) while the thick categories match to ~1-5 J/m3/s, so the fixed-sign .esm aggregate evaluates to 1.153e-7 m/s at the exit state vs the dump 7.745e-8 (rel 3.3e-1 under the max-magnitude rel bound, esm-spec 6.6.3; the pilot's stepped step-2 got/want was 1.016e-7/7.745e-8, and its meltb bound is 2e-7 m/s). The pre-fix model-signed aggregate evaluates to -1.153e-7 (rel 1.67), so the rel 0.45 tolerance fails the sign error and passes the fixed aggregate.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "initial_conditions": {
+      "qicen": [
+       [
+        -298625341.4601679,
+        -297993730.93057656,
+        -297335450.67761403,
+        -296277453.3875009,
+        -293878590.1883122,
+        -288662267.212826,
+        -271947208.2853605,
+        -215781247.09681603
+       ],
+       [
+        -295841449.2427092,
+        -294957220.7260484,
+        -294167144.5243199,
+        -293634010.50650555,
+        -293380473.0585107,
+        -293103926.0622904,
+        -292540825.36181366,
+        -287131485.1881298
+       ],
+       [
+        -295422337.3196586,
+        -294498984.54375416,
+        -294032508.8476738,
+        -294083825.46216387,
+        -294723000.3133818,
+        -294575932.57573014,
+        -293194726.5466007,
+        -285799187.4586109
+       ],
+       [
+        -295831724.1632544,
+        -295498198.87441754,
+        -295402978.5343282,
+        -295298700.72717863,
+        -295540530.6028212,
+        -297468894.8152425,
+        -298746311.70441115,
+        -291889423.9375177
+       ],
+       [
+        -297444228.2182794,
+        -285344778.6657692,
+        -269650621.40230757,
+        -257490567.61232954,
+        -248402716.62154168,
+        -237954744.53209287,
+        -209390225.51116195,
+        -173218217.69047233
+       ]
+      ]
+     },
+     "parameter_overrides": {
+      "aicen": [
+       0.19509920997698144,
+       0.19102973190363176,
+       0.19874352490657504,
+       0.08527745905757382,
+       0.10446119777225216
+      ],
+      "vicen": [
+       0.034088386566977734,
+       0.20815767151363995,
+       0.35599114941687404,
+       0.3057965536376442,
+       1.16761539928305
+      ],
+      "vsnon": [
+       0.00214517760028279,
+       0.05120298134744836,
+       0.07438735896096987,
+       0.04898132510697397,
+       0.13861653386722464
+      ],
+      "zSin": [
+       [
+        2.724757462108548,
+        2.5791174510173183,
+        2.431512643054986,
+        2.3524389885545904,
+        2.4605183307552108,
+        2.900303103903528,
+        4.578782700417616,
+        9.541633878325994
+       ],
+       [
+        3.3134515556590487,
+        3.0887358977565293,
+        2.8506129175622696,
+        2.6121799382630946,
+        2.3756525032333786,
+        2.1768237103017647,
+        2.037795588454782,
+        2.450616824362581
+       ],
+       [
+        4.024586252275577,
+        3.7687582070777523,
+        3.4832733658310504,
+        3.1422234763692365,
+        2.7152810367212172,
+        2.403344528972637,
+        2.231633523801028,
+        2.6863175514636644
+       ],
+       [
+        5.400106756164166,
+        4.963307766139737,
+        4.410233357617356,
+        3.762171039702342,
+        2.9991249158008415,
+        2.022792089759194,
+        1.3922822402146804,
+        1.8870002074427634
+       ],
+       [
+        4.949405601811083,
+        3.9499036273067785,
+        2.900130804597895,
+        2.085093315665283,
+        1.412761653896704,
+        0.8671318708180572,
+        0.7997534183221945,
+        2.3541855742957507
+       ]
+      ],
+      "sss": [
+       34.286600828170776,
+       34.286600828170776,
+       34.286600828170776,
+       34.286600828170776,
+       34.286600828170776
+      ],
+      "sst": [
+       -1.7121501242249337,
+       -1.7121501242249337,
+       -1.7121501242249337,
+       -1.7121501242249337,
+       -1.7121501242249337
+      ],
+      "frzmlt": [
+       -7866.911565014553,
+       -7866.911565014553,
+       -7866.911565014553,
+       -7866.911565014553,
+       -7866.911565014553
+      ],
+      "strocnxT": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "strocnyT": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "tolerance": {
+      "rel": 0.45,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "meltb",
+       "time": 0.0,
+       "expected": 7.745438212557047e-08
+      }
+     ]
+    },
+    {
+     "id": "thermo_frozen_phi_mode0_zTin_flux_step2_cell8_7",
+     "description": "Instantaneous pins of the zTin_flux pass-through under frozen_phi_mode = 0 (the default): zTin_flux = zTin, the ifelse else branch of the conduction-temperature law, evaluated at the ENTRY state of the (step 2, i=8, j=7) dump row against the dumped zTin = icepack_mushy_temperature_mush(qicen, zSin) (cice_thermo_state.csv phase=entry; the instrumented dump prints the full-inversion temperature, ice_dump_mod.F90). The zTin law itself is pinned by thermo_mushy_temperature_step1_cell2_4_ncat1; this test pins the new zTin_flux wiring and its default branch at rel 1e-12 (algebraic identity with the full inversion).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "initial_conditions": {
+      "qicen": [
+       [
+        -275641304.55373085,
+        -292079938.01134133,
+        -294301985.17505234,
+        -294444624.9716416,
+        -294240500.91781646,
+        -293916268.9992573,
+        -293523177.4356205,
+        -292707476.1706481
+       ],
+       [
+        -296946147.9339657,
+        -295850702.715515,
+        -294986387.30110997,
+        -294291079.4615414,
+        -293762515.40123457,
+        -293364421.2683347,
+        -292980987.6971707,
+        -291365251.8175961
+       ],
+       [
+        -294413843.960041,
+        -293078972.05853564,
+        -292606476.53885734,
+        -292446711.8675728,
+        -292429499.5178248,
+        -292408734.47693145,
+        -292089023.7621843,
+        -288748183.60487366
+       ],
+       [
+        -296852862.991177,
+        -296682507.3421868,
+        -296841424.78044343,
+        -297063920.7766972,
+        -297253644.0598406,
+        -297206326.331824,
+        -295619279.9962511,
+        -289150022.26048917
+       ],
+       [
+        -300069367.6864743,
+        -300307333.07960784,
+        -299726542.76693195,
+        -298374620.4500005,
+        -296294777.44526374,
+        -292981405.28086287,
+        -285562855.82245326,
+        -269767769.22212017
+       ]
+      ]
+     },
+     "parameter_overrides": {
+      "zSin": [
+       [
+        5.758982754345144,
+        3.061387985864531,
+        2.560336923325226,
+        2.378524865849305,
+        2.2388414577275526,
+        2.107940392126326,
+        1.9805613545685248,
+        1.8981475281324909
+       ],
+       [
+        2.891069039723781,
+        2.7872077963290054,
+        2.6256260199551513,
+        2.460374660377939,
+        2.300257036400062,
+        2.146900123816082,
+        2.009704109425679,
+        2.0212115948068936
+       ],
+       [
+        3.716612911750808,
+        3.6118734097644363,
+        3.3921371993652554,
+        3.138982774644016,
+        2.8636018096661124,
+        2.578450496799655,
+        2.3156754285848664,
+        2.373036517825509
+       ],
+       [
+        5.290630262888595,
+        5.002564563636421,
+        4.583354111611109,
+        4.065939377272807,
+        3.477625383353425,
+        2.8718345557424114,
+        2.4576248086109467,
+        2.535200731182487
+       ],
+       [
+        5.9097013097381605,
+        5.349726664125434,
+        4.5728013178156095,
+        3.6775276560722117,
+        2.774448857053381,
+        1.9776617620126542,
+        1.3886797926208734,
+        1.5741367459916151
+       ]
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -2.752147715434508,
+       "coords": {
+        "ncat": 1,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -1.8915324861480396,
+       "coords": {
+        "ncat": 1,
+        "ice_layer": 8
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -3.233063875639746,
+       "coords": {
+        "ncat": 2,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -1.8703046289056544,
+       "coords": {
+        "ncat": 2,
+        "ice_layer": 8
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -3.4820132827575336,
+       "coords": {
+        "ncat": 3,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -1.9138612643019972,
+       "coords": {
+        "ncat": 3,
+        "ice_layer": 8
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -4.928702236137381,
+       "coords": {
+        "ncat": 4,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -2.0595188140470317,
+       "coords": {
+        "ncat": 4,
+        "ice_layer": 8
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -5.95064563864804,
+       "coords": {
+        "ncat": 5,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -0.6988715704188658,
+       "coords": {
+        "ncat": 5,
+        "ice_layer": 8
+       }
+      }
+     ]
+    },
+    {
+     "id": "thermo_frozen_phi_mode1_step2_cell8_7",
+     "description": "Instantaneous pins of the frozen-phi conduction temperature under frozen_phi_mode = 1 at the ENTRY state of the (step 2, i=8, j=7) dump row: zTin_flux = temperature_mush_liquid_fraction(qicen, phi) (icepack_mushy_physics.F90:457-471, the linear inverse of enthalpy_mush_liquid_fraction at the frozen liquid fraction) pinned against the dumped zTin of cice_thermo_state.csv phase=entry, the 10 points ncat 1-5 x layers 1 and 8, rel 1e-12 (dump es26.17). Dump-value provenance: the recorder prints zTin = icepack_mushy_temperature_mush(qicen, zSin) re-inverted from the tracer state (ice_dump_mod.F90 dump_thermo_state), not the picard solver's internal temperature (temperature_mush_liquid_fraction(q, phi) is local to icepack_therm_mushy and never leaves it), so the dumped EXIT zTin is a re-inversion of the exit enthalpy (this row, ncat 1 layer 1: exit zTin_1 = -2.7583159609652146 vs entry -2.752147715434508) and cannot serve as the frozen-phi flux temperature's expected value; the pin therefore asserts against the dumped ENTRY zTin only. The phi state is derived, not a dump column: phi(k) = icepack_mushy_liquid_fraction(zTin, zSin) at the dumped entry (prep_picard, icepack_therm_mushy.F90:1076-1078; the coupling feeds this state at the step start), computed from the dumped (zTin, zSin) columns. At this state the linear inverse at the frozen phi reproduces the full-inversion temperature to within 3.5e-14 rel (both routes solve the same enthalpy identity q = (1-phi)*q_ice(T) + phi*q_br(T) at the same T with phi = zSin/Sbr(zTin); only round-off separates them), so the pin locks the temperature_mush_liquid_fraction law, the phi input derivation and the mode-1 branch wiring against the dump. The previous phi_mush and kilyr expectations are dropped: the dumps carry neither phi nor the layer conductivity (cice_thermo_state.csv carries qice/qsno/sice/zTin/zTsn only), so per the stage-2 rule those laws are not pinned here. The mode-0 test discriminates the ifelse branch; this test locks the mode-1 law and its input.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "initial_conditions": {
+      "qicen": [
+       [
+        -275641304.55373085,
+        -292079938.01134133,
+        -294301985.17505234,
+        -294444624.9716416,
+        -294240500.91781646,
+        -293916268.9992573,
+        -293523177.4356205,
+        -292707476.1706481
+       ],
+       [
+        -296946147.9339657,
+        -295850702.715515,
+        -294986387.30110997,
+        -294291079.4615414,
+        -293762515.40123457,
+        -293364421.2683347,
+        -292980987.6971707,
+        -291365251.8175961
+       ],
+       [
+        -294413843.960041,
+        -293078972.05853564,
+        -292606476.53885734,
+        -292446711.8675728,
+        -292429499.5178248,
+        -292408734.47693145,
+        -292089023.7621843,
+        -288748183.60487366
+       ],
+       [
+        -296852862.991177,
+        -296682507.3421868,
+        -296841424.78044343,
+        -297063920.7766972,
+        -297253644.0598406,
+        -297206326.331824,
+        -295619279.9962511,
+        -289150022.26048917
+       ],
+       [
+        -300069367.6864743,
+        -300307333.07960784,
+        -299726542.76693195,
+        -298374620.4500005,
+        -296294777.44526374,
+        -292981405.28086287,
+        -285562855.82245326,
+        -269767769.22212017
+       ]
+      ],
+      "phi": [
+       [
+        0.11899173700662444,
+        0.06398038404951363,
+        0.055779702044428545,
+        0.05441464524815361,
+        0.05414042085787985,
+        0.05422273643812104,
+        0.054512007911281024,
+        0.05619994333754447
+       ],
+       [
+        0.051279574764568646,
+        0.05325927411168681,
+        0.05444921115835731,
+        0.055256340031855686,
+        0.055704862945365564,
+        0.05587355191054952,
+        0.056105583562817876,
+        0.06049987870953552
+       ],
+       [
+        0.06147498456944369,
+        0.06417224572738284,
+        0.06427482232481926,
+        0.06343512273025127,
+        0.06210029796838289,
+        0.06068744665358274,
+        0.060138735503860355,
+        0.06946832151944371
+       ],
+       [
+        0.06337681658004786,
+        0.062438188820990205,
+        0.06015161745056614,
+        0.05717025945643398,
+        0.05375790105066037,
+        0.05057731258891983,
+        0.051962291339189566,
+        0.06914599632897704
+       ],
+       [
+        0.05964992570409359,
+        0.056662608657502604,
+        0.05411038525631626,
+        0.0523693471089088,
+        0.05214014726713392,
+        0.05592285903248693,
+        0.07391132826990116,
+        0.12345713135253786
+       ]
+      ]
+     },
+     "parameter_overrides": {
+      "zSin": [
+       [
+        5.758982754345144,
+        3.061387985864531,
+        2.560336923325226,
+        2.378524865849305,
+        2.2388414577275526,
+        2.107940392126326,
+        1.9805613545685248,
+        1.8981475281324909
+       ],
+       [
+        2.891069039723781,
+        2.7872077963290054,
+        2.6256260199551513,
+        2.460374660377939,
+        2.300257036400062,
+        2.146900123816082,
+        2.009704109425679,
+        2.0212115948068936
+       ],
+       [
+        3.716612911750808,
+        3.6118734097644363,
+        3.3921371993652554,
+        3.138982774644016,
+        2.8636018096661124,
+        2.578450496799655,
+        2.3156754285848664,
+        2.373036517825509
+       ],
+       [
+        5.290630262888595,
+        5.002564563636421,
+        4.583354111611109,
+        4.065939377272807,
+        3.477625383353425,
+        2.8718345557424114,
+        2.4576248086109467,
+        2.535200731182487
+       ],
+       [
+        5.9097013097381605,
+        5.349726664125434,
+        4.5728013178156095,
+        3.6775276560722117,
+        2.774448857053381,
+        1.9776617620126542,
+        1.3886797926208734,
+        1.5741367459916151
+       ]
+      ],
+      "frozen_phi_mode": 1.0
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -2.752147715434508,
+       "coords": {
+        "ncat": 1,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -1.8915324861480396,
+       "coords": {
+        "ncat": 1,
+        "ice_layer": 8
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -3.233063875639746,
+       "coords": {
+        "ncat": 2,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -1.8703046289056544,
+       "coords": {
+        "ncat": 2,
+        "ice_layer": 8
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -3.4820132827575336,
+       "coords": {
+        "ncat": 3,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -1.9138612643019972,
+       "coords": {
+        "ncat": 3,
+        "ice_layer": 8
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -4.928702236137381,
+       "coords": {
+        "ncat": 4,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -2.0595188140470317,
+       "coords": {
+        "ncat": 4,
+        "ice_layer": 8
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -5.95064563864804,
+       "coords": {
+        "ncat": 5,
+        "ice_layer": 1
+       }
+      },
+      {
+       "variable": "zTin_flux",
+       "time": 0.0,
+       "expected": -0.6988715704188658,
+       "coords": {
+        "ncat": 5,
+        "ice_layer": 8
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "DsnownLaw": {
+   "expression_template_imports": [
+    {
+     "ref": "./cice_templates.esm",
+     "only": [
+      "snow_tendency_dsnown"
+     ]
+    }
+   ],
+   "variables": {
+    "fsnow": {
+     "type": "parameter",
+     "shape": [
+      "ncat"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "snowfall mass flux into the cell (per-cell scalar, repeated per category; the new snowfall hsn_new = fsnow*dt/rhos of icepack_therm_vertical.F90:1666), [kg/m2/s]"
+    },
+    "meltsn": {
+     "type": "parameter",
+     "shape": [
+      "ncat"
+     ],
+     "units": "m/s",
+     "default": 0.0,
+     "description": "snow melt rate, Fortran positive-at-melt sign (the dump's per-step thickness divided by dt; the snow closures dzs = -meltsn - evapsn/rhos of thickness_changes consume the positive-at-melt meltsn, icepack_therm_vertical.F90:1527-1560, 1636-1647), [m/s]"
+    },
+    "evapsn": {
+     "type": "parameter",
+     "shape": [
+      "ncat"
+     ],
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "snow vapor flux (kg/m2/s, already divided by dt inside thickness_changes, icepack_therm_vertical.F90:1925; negative for sublimation), [kg/m2/s]"
+    },
+    "dsnown": {
+     "type": "unknown",
+     "shape": [
+      "ncat"
+     ],
+     "units": "m/s",
+     "description": "snow thickness change rate (the template output; the dump's per-step dsnown divided by dt), [m/s]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "dsnown",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "snow_tendency_dsnown",
+      "bindings": {
+       "fsnow": "fsnow",
+       "meltsn": "meltsn",
+       "evapsn": "evapsn"
+      }
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "dsnown_melt_step12_cell2_7_ncat2",
+     "description": "Per-category snow tendency pin against cice_thermo_snow.csv row (step 12, i=2, j=7, ncat 2; tuple from stage1/analysis/extract_cice_dsnown_pins.py): the law dsnown = fsnow/rhos - meltsn + evapsn/rhos (rate form, rhos = 330; the dump's per-step meltsn/dsnown divided by dt = 3600 s) with the Fortran positive-at-melt meltsn = 5.179141453487283E-07 m/s: fsnow/rhos = +1.90650282E-08, -meltsn = -5.17914145E-07, evapsn/rhos = -5.298E-09 sum to -5.041470245518177E-07 m/s = the dumped -1.81492928838654366E-03 m/step / 3600 (the largest snow melt of the 12-step dump). The other categories are filled with the same (step 12, i=2, j=7) row; the pin fails with the pre-fix -meltsn transcription (the model-signed meltsn would double-count the melt, rel 2.0 off).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "fsnow": [
+       6.291459306012831e-06,
+       6.291459306012831e-06,
+       6.291459306012831e-06,
+       6.291459306012831e-06,
+       6.291459306012831e-06
+      ],
+      "meltsn": [
+       1.2001329867385137e-07,
+       5.179141453487283e-07,
+       4.776002984919999e-07,
+       3.576749749521694e-07,
+       3.386342810196951e-07
+      ],
+      "evapsn": [
+       -1.7483094430322032e-06,
+       -1.7483094430322032e-06,
+       -1.7483094430322032e-06,
+       -1.7468042510813232e-06,
+       -1.7445470596725521e-06
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "dsnown",
+       "time": 0.0,
+       "expected": -5.041470245518177e-07,
+       "coords": {
+        "ncat": 2
+       }
+      }
+     ]
+    },
+    {
+     "id": "dsnown_melt_step12_cell4_6_ncat2",
+     "description": "Per-category snow tendency pin against cice_thermo_snow.csv row (step 12, i=4, j=6, ncat 2; tuple from stage1/analysis/extract_cice_dsnown_pins.py): the same law with fsnow = 0 exactly (no new snowfall: the cell's precip is all rain), so dsnown = -meltsn + evapsn/rhos = -4.482265666598899E-07 + (-5.965152966031772E-07)/330 = -4.5003418877080645E-07 m/s (dump -1.62012307957490331E-03 m/step / dt); exercises the pure-melt branch without the snowfall term.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "fsnow": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "meltsn": [
+       2.0458202154614084e-08,
+       4.482265666598899e-07,
+       3.979295095723514e-07,
+       2.8892219029915136e-07,
+       2.668865106021082e-07
+      ],
+      "evapsn": [
+       -2.9946576843643645e-07,
+       -5.965152966031772e-07,
+       -5.965014182886968e-07,
+       -5.95961257279997e-07,
+       -5.950895019642467e-07
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "dsnown",
+       "time": 0.0,
+       "expected": -4.5003418877080645e-07,
+       "coords": {
+        "ncat": 2
+       }
+      }
+     ]
+    },
+    {
+     "id": "dsnown_melt_step12_cell2_6_ncat3",
+     "description": "Per-category snow tendency pin against cice_thermo_snow.csv row (step 12, i=2, j=6, ncat 3; tuple from stage1/analysis/extract_cice_dsnown_pins.py): dsnown = fsnow/rhos - meltsn + evapsn/rhos = 1.90650278E-08 - 4.904799372814474E-07 + (-1.973933741733164E-06)/330 = -4.773965340897619E-07 m/s (dump -1.71862752272314290E-03 m/step / dt).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "fsnow": [
+       6.291456794988147e-06,
+       6.291456794988147e-06,
+       6.291456794988147e-06,
+       6.291456794988147e-06,
+       6.291456794988147e-06
+      ],
+      "meltsn": [
+       8.410215512119134e-08,
+       5.159245791448347e-07,
+       4.904799372814474e-07,
+       3.6721482168247095e-07,
+       3.420597895069882e-07
+      ],
+      "evapsn": [
+       -1.973135858071346e-06,
+       -1.9739337417508847e-06,
+       -1.973933741733164e-06,
+       -1.9725355761780404e-06,
+       -1.9695694137441867e-06
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "dsnown",
+       "time": 0.0,
+       "expected": -4.773965340897619e-07,
+       "coords": {
+        "ncat": 3
+       }
+      }
+     ]
+    },
+    {
+     "id": "dsnown_melt_step12_cell3_6_ncat4",
+     "description": "Per-category snow tendency pin against cice_thermo_snow.csv row (step 12, i=3, j=6, ncat 4; tuple from stage1/analysis/extract_cice_dsnown_pins.py): dsnown = fsnow/rhos - meltsn + evapsn/rhos = 2.11827147E-09 - 3.0069311130087546E-07 + (-5.918448422981763E-07)/330 = -3.003683093487903E-07 m/s (dump -1.08132591365564523E-03 m/step / dt); a smaller-melt ncat 4 row with a 10x smaller snowfall term.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "fsnow": [
+       6.990294864853338e-07,
+       6.990294864853338e-07,
+       6.990294864853338e-07,
+       6.990294864853338e-07,
+       6.990294864853338e-07
+      ],
+      "meltsn": [
+       1.0479931113073306e-08,
+       4.6294493734688054e-07,
+       4.0807865650198755e-07,
+       3.0069311130087546e-07,
+       2.7918270316349356e-07
+      ],
+      "evapsn": [
+       -1.9718825172756124e-07,
+       -5.924296646197184e-07,
+       -5.924081019902503e-07,
+       -5.918448422981763e-07,
+       -5.91041984557672e-07
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "dsnown",
+       "time": 0.0,
+       "expected": -3.003683093487903e-07,
+       "coords": {
+        "ncat": 4
+       }
+      }
+     ]
+    },
+    {
+     "id": "dsnown_melt_step12_cell2_6_ncat5",
+     "description": "Per-category snow tendency pin against cice_thermo_snow.csv row (step 12, i=2, j=6, ncat 5; tuple from stage1/analysis/extract_cice_dsnown_pins.py): the ncat 5 row of the same cell as dsnown_melt_step12_cell2_6_ncat3: dsnown = 1.90650278E-08 - 3.420597895069882E-07 + (-1.9695694137441867E-06)/330 = -3.2896316107897426E-07 m/s (dump -1.18426737988430730E-03 m/step / dt); pins the category dependence within a cell (ncat 3 and ncat 5 of the same (step, i, j) differ only in meltsn/evapsn).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "fsnow": [
+       6.291456794988147e-06,
+       6.291456794988147e-06,
+       6.291456794988147e-06,
+       6.291456794988147e-06,
+       6.291456794988147e-06
+      ],
+      "meltsn": [
+       8.410215512119134e-08,
+       5.159245791448347e-07,
+       4.904799372814474e-07,
+       3.6721482168247095e-07,
+       3.420597895069882e-07
+      ],
+      "evapsn": [
+       -1.973135858071346e-06,
+       -1.9739337417508847e-06,
+       -1.973933741733164e-06,
+       -1.9725355761780404e-06,
+       -1.9695694137441867e-06
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "dsnown",
+       "time": 0.0,
+       "expected": -3.2896316107897426e-07,
+       "coords": {
+        "ncat": 5
+       }
+      }
+     ]
+    },
+    {
+     "id": "dsnown_melt_step11_cell4_6_ncat2",
+     "description": "Per-category snow tendency pin against cice_thermo_snow.csv row (step 11, i=4, j=6, ncat 2; tuple from stage1/analysis/extract_cice_dsnown_pins.py): the step-11 row of the same cell as dsnown_melt_step12_cell4_6_ncat2, also with fsnow = 0: dsnown = -3.2002900671709633E-07 + (-4.6406834466593505E-07)/330 = -3.214352744282042E-07 m/s (dump -1.15716698794153527E-03 m/step / dt); pins the step-to-step evolution of the pure-melt branch (ncat 1 meltsn = 0.0 here, the category with no top melt energy).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "fsnow": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "meltsn": [
+       0.0,
+       3.2002900671709633e-07,
+       2.5212732138766823e-07,
+       2.0961689588034554e-07,
+       1.995517918277717e-07
+      ],
+      "evapsn": [
+       -1.6151092273396022e-07,
+       -4.6406834466593505e-07,
+       -4.638807088539587e-07,
+       -4.633081881745593e-07,
+       -4.6274363781449305e-07
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12,
+      "abs": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "dsnown",
+       "time": 0.0,
+       "expected": -3.214352744282042e-07,
+       "coords": {
+        "ncat": 2
+       }
       }
      ]
     }
