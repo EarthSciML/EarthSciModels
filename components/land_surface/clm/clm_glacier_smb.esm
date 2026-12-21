@@ -1,0 +1,1508 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "clm_glacier_smb",
+  "description": "CLM glacier surface mass balance and the land->glc export assembly (stage 2 of the EqESM project): GlacierSurfaceMassBalanceMod.F90 (HandleIceMelt 69-144, ComputeSurfaceMassBalance 147-245) and lnd2glcMod.F90 (update_lnd2glc 149-271, bareland_normalization 274-336) of the CTSM fork (ctsm5.4.063, instrument/clm-dumps), transcribed with the elevation-class axis (class 0 = the bareland istsoil column, classes 1..maxpatch_glc = the istice columns of col_itype = istice*100 + class) rather than one equation per class. Pinned from the I1850Clm60SpG_clm_lnd2glc_inst run dumps clm_glcsmb.csv / clm_lnd2glc.csv / clm_glc2lnd.csv (stage1/dumps/clm/). The traced configuration: 1850_DATM%GSWP3v1_CLM60%SP_SICE_SOCN_MOSART_CISM2%GRIS-EVOLVE_SWAV on f19_g17_gris4, GLC_NCPL = 1, glc_snow_persistence_max_days = 30 (default), use_hillslope = .false., glc_dyn_runoff_routing = min(lfrac, Sg_icemask_coupled_fluxes_l)/lfrac (glc2lndMod update_glc2lnd_dyn_runoff_routing 466-561). Laws: qflx_glcice_frz = qflx_snwcp_ice where snow_persistence >= glc_snow_persistence_max_days*secspday or the landunit is istice, else 0 (F90:207-212); qflx_glcice = qflx_glcice_frz - qflx_glcice_melt (F90:214); qflx_glcice_dyn_water_flux = glc_dyn_runoff_routing*(qflx_glcice_melt - qflx_glcice_frz) (F90:240); the export assembly qice = qflx_glcice*flux_normalization with flux_normalization = 1 for istice columns and bareland_normalization = wtgcell/(1 - wt_glacier) for the class-0 bareland column (lnd2glcMod F90:208-216, 274-336, with the |wt_glacier - 1| < 1e-13 -> 1 branch at 325-331). tsrf/topo per class are pure column copies (t_soisno(c,1)/topo_col) and are recorded in the dumps but not pinned (copy pins cannot fail; the validator checks them). The glc->lnd import (Sg_ice_covered_elev/Sg_topo_elev/Sg_hflx_elev/Sg_icemask/Sg_icemask_coupled_fluxes, clm_glc2lnd.csv) is a pure boundary with no CLM law and is left to the M9 coupling lane.",
+  "tags": [
+   "eqesm:stage2",
+   "model:land_surface",
+   "glacier"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "Lawrence, D. M., Fisher, R. A., Koven, C. D., Oleson, K. W., Swenson, S. C., Bonan, G., et al. (2019). The Community Land Model Version 5: Description of New Features, Benchmarking, and Impact of Forcing Uncertainty. Journal of Advances in Modeling Earth Systems, 11(12), 4245-4287.",
+    "doi": "10.1029/2018MS001583"
+   },
+   {
+    "citation": "CTSM (Community Terrestrial Systems Model), ESCOMP/CTSM, ctsm5.4.063 (cesm3.0-alphabranch): the CLM land-surface source - GlacierSurfaceMassBalanceMod.F90 (HandleIceMelt, ComputeSurfaceMassBalance) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CTSM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   },
+   {
+    "citation": "dump clm_glcsmb.csv: stage1/dumps/clm/clm_glcsmb.csv (rows: step,ymd,tod,c,ctype,l,g,ec,tsrf,topo,snow_persistence,glc_dyn_runoff_routing,qflx_snwcp_ice,qflx_glcice_melt,qflx_glcice_frz,qflx_glcice,qflx_glcice_dyn_water_flux,wtgcell,wt_glacier)"
+   },
+   {
+    "citation": "dump clm_lnd2glc.csv: stage1/dumps/clm/clm_lnd2glc.csv (rows: step,ymd,tod,g,ec,c,norm,qice,tsrf,topo)"
+   },
+   {
+    "citation": "dump clm_glc2lnd.csv: stage1/dumps/clm/clm_glc2lnd.csv (rows: step,ymd,tod,g,ec,frac,topo,hflx,icemask,icemask_coupled_fluxes)"
+   }
+  ]
+ },
+ "metaparameters": {
+  "NGRC": {
+   "type": "integer",
+   "default": 1,
+   "description": "traced gridcell count of a test (1: the single (g, ec) row family of each test, whose gridcell g repeats over the class rows), [-]"
+  },
+  "NCLASS": {
+   "type": "integer",
+   "default": 11,
+   "description": "elevation classes incl. bareland = maxpatch_glc + 1 (clm_varpar maxpatch_glc = 10; class 0 = the bareland istsoil column, classes 1..10 = the istice columns), [-]"
+  }
+ },
+ "index_sets": {
+  "grc": {
+   "kind": "interval",
+   "size": "NGRC"
+  },
+  "glc_class": {
+   "kind": "interval",
+   "size": "NCLASS"
+  }
+ },
+ "models": {
+  "GlacierSMB": {
+   "variables": {
+    "class_idx": {
+     "type": "parameter",
+     "units": "1",
+     "shape": [
+      "glc_class"
+     ],
+     "default": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ],
+     "description": "the elevation-class index of the glc_class axis (0 = bareland, 1..10 = the glacier elevation classes), [-]"
+    },
+    "tsrf_col": {
+     "type": "parameter",
+     "units": "K",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "default": 0.0,
+     "description": "surface temperature t_soisno(c,1) of the class column (clm_glcsmb.csv tsrf), [K]"
+    },
+    "topo_col": {
+     "type": "parameter",
+     "units": "m",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "default": 0.0,
+     "description": "topographic height topo_col of the class column (clm_glcsmb.csv topo), [m]"
+    },
+    "snow_persistence": {
+     "type": "parameter",
+     "units": "s",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "default": 0.0,
+     "description": "snow-covered-time counter of the class column (clm_glcsmb.csv snow_persistence), [s]"
+    },
+    "qflx_snwcp_ice": {
+     "type": "parameter",
+     "units": "mm/s",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "default": 0.0,
+     "description": "excess solid h2o due to snow capping of the class column (clm_glcsmb.csv qflx_snwcp_ice), [mm H2O/s]"
+    },
+    "qflx_glcice_melt": {
+     "type": "parameter",
+     "units": "mm/s",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "default": 0.0,
+     "description": "ice melt of the class column, summed by HandleIceMelt over the layers with liquid water (clm_glcsmb.csv qflx_glcice_melt), [mm H2O/s]"
+    },
+    "is_ice": {
+     "type": "parameter",
+     "units": "1",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "default": 0.0,
+     "description": "1 where the class column's landunit is istice, 0 for the bareland class-0 column (from clm_glcsmb.csv ctype/lun_itype; the istice branch of F90:207-212), [-]"
+    },
+    "wtgcell": {
+     "type": "parameter",
+     "units": "1",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "default": 0.0,
+     "description": "gridcell weight of the class column (clm_glcsmb.csv wtgcell; the area_this_col of bareland_normalization), [-]"
+    },
+    "wt_glacier": {
+     "type": "parameter",
+     "units": "1",
+     "shape": [
+      "grc"
+     ],
+     "default": 0.0,
+     "description": "istice landunit weight of the gridcell (clm_glcsmb.csv wt_glacier; the area_glacier of bareland_normalization), [-]"
+    },
+    "glc_dyn_runoff_routing": {
+     "type": "parameter",
+     "units": "1",
+     "shape": [
+      "grc"
+     ],
+     "default": 0.0,
+     "description": "gridcell fraction coupled to the dynamic ice sheet = min(lfrac, Sg_icemask_coupled_fluxes_l)/lfrac (clm_glcsmb.csv glc_dyn_runoff_routing; glc2lndMod update_glc2lnd_dyn_runoff_routing 466-561), [-]"
+    },
+    "glc_snow_persistence_max_days": {
+     "type": "parameter",
+     "units": "day",
+     "default": 30.0,
+     "description": "namelist glc_snow_persistence_max_days (clm_varctl; the SMB accumulation threshold of F90:207-208), [day]"
+    },
+    "secspday": {
+     "type": "parameter",
+     "units": "s day^-1",
+     "default": 86400.0,
+     "description": "secspday of clm_varcon (the days->seconds conversion of F90:207), [s/day]"
+    },
+    "qflx_glcice_frz": {
+     "type": "unknown",
+     "units": "mm/s",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "description": "ice growth of the class column = qflx_snwcp_ice where snow_persistence >= glc_snow_persistence_max_days*secspday or the landunit is istice, else 0 (F90:207-212), [mm H2O/s]"
+    },
+    "qflx_glcice": {
+     "type": "unknown",
+     "units": "mm/s",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "description": "net SMB flux of the class column = qflx_glcice_frz - qflx_glcice_melt (F90:214), [mm H2O/s]"
+    },
+    "qflx_glcice_dyn_water_flux": {
+     "type": "unknown",
+     "units": "mm/s",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "description": "water-balance flux of the class column = glc_dyn_runoff_routing*(qflx_glcice_melt - qflx_glcice_frz) (F90:240; positive = addition of water to the system), [mm H2O/s]"
+    },
+    "flux_normalization": {
+     "type": "unknown",
+     "units": "1",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "description": "the lnd2glc flux_normalization of the class column: 1 for istice columns, bareland_normalization = wtgcell/(1 - wt_glacier) for the class-0 bareland column, and 1 when |wt_glacier - 1| < 1e-13 (lnd2glcMod F90:207-212, 266-328; the dumped clm_lnd2glc.csv norm), [-]"
+    },
+    "qice": {
+     "type": "unknown",
+     "units": "mm/s",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "description": "the exported Flgl_qice_elev SMB flux of (gridcell, class) = qflx_glcice*flux_normalization (lnd2glcMod F90:252; exported at lnd_import_export.F90 export_fields 972-973), [mm/s = kg m-2 s-1]"
+    },
+    "tsrf": {
+     "type": "unknown",
+     "units": "K",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "description": "the exported Sl_tsrf_elev surface temperature of (gridcell, class) = t_soisno(c,1) of the class column (lnd2glcMod F90:248; exported at lnd_import_export.F90 export_fields 964-966), [K]"
+    },
+    "topo": {
+     "type": "unknown",
+     "units": "m",
+     "shape": [
+      "grc",
+      "glc_class"
+     ],
+     "description": "the exported Sl_topo_elev topographic height of (gridcell, class) = topo_col of the class column (lnd2glcMod F90:249; exported at lnd_import_export.F90 export_fields 968-970), [m]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "qflx_glcice_frz",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "snow_persistence",
+       "is_ice",
+       "qflx_snwcp_ice",
+       "glc_snow_persistence_max_days",
+       "secspday"
+      ],
+      "output_idx": [
+       "grc",
+       "glc_class"
+      ],
+      "ranges": {
+       "grc": {
+        "from": "grc"
+       },
+       "glc_class": {
+        "from": "glc_class"
+       }
+      },
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "or",
+         "args": [
+          {
+           "op": ">=",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "snow_persistence",
+              "grc",
+              "glc_class"
+             ]
+            },
+            {
+             "op": "*",
+             "args": [
+              "glc_snow_persistence_max_days",
+              "secspday"
+             ]
+            }
+           ]
+          },
+          {
+           "op": ">",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "is_ice",
+              "grc",
+              "glc_class"
+             ]
+            },
+            {
+             "op": "const",
+             "args": [],
+             "value": 0.5,
+             "units": "1"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "qflx_snwcp_ice",
+          "grc",
+          "glc_class"
+         ]
+        },
+        {
+         "op": "const",
+         "args": [],
+         "value": 0.0,
+         "units": "mm/s"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "qflx_glcice",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "qflx_glcice_frz",
+       "qflx_glcice_melt"
+      ],
+      "output_idx": [
+       "grc",
+       "glc_class"
+      ],
+      "ranges": {
+       "grc": {
+        "from": "grc"
+       },
+       "glc_class": {
+        "from": "glc_class"
+       }
+      },
+      "expr": {
+       "op": "-",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "qflx_glcice_frz",
+          "grc",
+          "glc_class"
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "qflx_glcice_melt",
+          "grc",
+          "glc_class"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "qflx_glcice_dyn_water_flux",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "glc_dyn_runoff_routing",
+       "qflx_glcice_melt",
+       "qflx_glcice_frz"
+      ],
+      "output_idx": [
+       "grc",
+       "glc_class"
+      ],
+      "ranges": {
+       "grc": {
+        "from": "grc"
+       },
+       "glc_class": {
+        "from": "glc_class"
+       }
+      },
+      "expr": {
+       "op": "*",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "glc_dyn_runoff_routing",
+          "grc"
+         ]
+        },
+        {
+         "op": "-",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "qflx_glcice_melt",
+            "grc",
+            "glc_class"
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "qflx_glcice_frz",
+            "grc",
+            "glc_class"
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "flux_normalization",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "class_idx",
+       "wtgcell",
+       "wt_glacier"
+      ],
+      "output_idx": [
+       "grc",
+       "glc_class"
+      ],
+      "ranges": {
+       "grc": {
+        "from": "grc"
+       },
+       "glc_class": {
+        "from": "glc_class"
+       }
+      },
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "==",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "class_idx",
+            "glc_class"
+           ]
+          },
+          {
+           "op": "const",
+           "args": [],
+           "value": 0,
+           "units": "1"
+          }
+         ]
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": "<",
+           "args": [
+            {
+             "op": "abs",
+             "args": [
+              {
+               "op": "-",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "wt_glacier",
+                  "grc"
+                 ]
+                },
+                {
+                 "op": "const",
+                 "args": [],
+                 "value": 1.0,
+                 "units": "1"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "const",
+             "args": [],
+             "value": 1e-13,
+             "units": "1"
+            }
+           ]
+          },
+          {
+           "op": "const",
+           "args": [],
+           "value": 1.0,
+           "units": "1"
+          },
+          {
+           "op": "/",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "wtgcell",
+              "grc",
+              "glc_class"
+             ]
+            },
+            {
+             "op": "-",
+             "args": [
+              {
+               "op": "const",
+               "args": [],
+               "value": 1.0,
+               "units": "1"
+              },
+              {
+               "op": "index",
+               "args": [
+                "wt_glacier",
+                "grc"
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "op": "const",
+         "args": [],
+         "value": 1.0,
+         "units": "1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "qice",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "qflx_glcice",
+       "flux_normalization"
+      ],
+      "output_idx": [
+       "grc",
+       "glc_class"
+      ],
+      "ranges": {
+       "grc": {
+        "from": "grc"
+       },
+       "glc_class": {
+        "from": "glc_class"
+       }
+      },
+      "expr": {
+       "op": "*",
+       "args": [
+        {
+         "op": "index",
+         "args": [
+          "qflx_glcice",
+          "grc",
+          "glc_class"
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "flux_normalization",
+          "grc",
+          "glc_class"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "tsrf",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "tsrf_col"
+      ],
+      "output_idx": [
+       "grc",
+       "glc_class"
+      ],
+      "ranges": {
+       "grc": {
+        "from": "grc"
+       },
+       "glc_class": {
+        "from": "glc_class"
+       }
+      },
+      "expr": {
+       "op": "index",
+       "args": [
+        "tsrf_col",
+        "grc",
+        "glc_class"
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "topo",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "topo_col"
+      ],
+      "output_idx": [
+       "grc",
+       "glc_class"
+      ],
+      "ranges": {
+       "grc": {
+        "from": "grc"
+       },
+       "glc_class": {
+        "from": "glc_class"
+       }
+      },
+      "expr": {
+       "op": "index",
+       "args": [
+        "topo_col",
+        "grc",
+        "glc_class"
+       ]
+      }
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "clm_glacier_smb_step1_g5_ec9",
+     "description": "Step 1 (ymd 10101 tod 1800) row of the traced istice column (col 619, ctype 409, ec 9, gridcell 5): snow_persistence 1.07538e+10 s, qflx_snwcp_ice 1.25921e-05 mm/s, qflx_glcice_melt 0 mm/s, glc_dyn_runoff_routing 0, wt_glacier 1. Pins the SMB laws of GlacierSurfaceMassBalanceMod.F90 (frz = qflx_snwcp_ice where snow_persistence >= 30*86400 or istice, else 0; qflx_glcice = frz - melt; dyn_water_flux = glc_dyn_runoff_routing*(melt - frz)) and the lnd2glc assembly (flux_normalization and qice = qflx_glcice*flux_normalization; tsrf/topo are pure copies and are not pinned).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "tsrf_col": [
+       [
+        224.80942623294828,
+        224.80942623294828,
+        224.80942623294828,
+        224.80942623294828,
+        224.80942623294828,
+        224.80942623294828,
+        224.80942623294828,
+        224.80942623294828,
+        224.80942623294828,
+        224.80942623294828,
+        224.80942623294828
+       ]
+      ],
+      "topo_col": [
+       [
+        2950.0,
+        2950.0,
+        2950.0,
+        2950.0,
+        2950.0,
+        2950.0,
+        2950.0,
+        2950.0,
+        2950.0,
+        2950.0,
+        2950.0
+       ]
+      ],
+      "snow_persistence": [
+       [
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0
+       ]
+      ],
+      "qflx_snwcp_ice": [
+       [
+        1.2592149489339338e-05,
+        1.2592149489339338e-05,
+        1.2592149489339338e-05,
+        1.2592149489339338e-05,
+        1.2592149489339338e-05,
+        1.2592149489339338e-05,
+        1.2592149489339338e-05,
+        1.2592149489339338e-05,
+        1.2592149489339338e-05,
+        1.2592149489339338e-05,
+        1.2592149489339338e-05
+       ]
+      ],
+      "qflx_glcice_melt": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "is_ice": [
+       [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      "wtgcell": [
+       [
+        0.08905193433372037,
+        0.08905193433372037,
+        0.08905193433372037,
+        0.08905193433372037,
+        0.08905193433372037,
+        0.08905193433372037,
+        0.08905193433372037,
+        0.08905193433372037,
+        0.08905193433372037,
+        0.08905193433372037,
+        0.08905193433372037
+       ]
+      ],
+      "wt_glacier": [
+       1.0
+      ],
+      "glc_dyn_runoff_routing": [
+       0.0
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "assertions": [
+      {
+       "variable": "qflx_glcice_frz",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 10
+       },
+       "expected": 1.2592149489339338e-05
+      },
+      {
+       "variable": "qflx_glcice",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 10
+       },
+       "expected": 1.2592149489339338e-05
+      },
+      {
+       "variable": "qflx_glcice_dyn_water_flux",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 10
+       },
+       "expected": -0.0
+      },
+      {
+       "variable": "flux_normalization",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 10
+       },
+       "expected": 1.0
+      },
+      {
+       "variable": "qice",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 10
+       },
+       "expected": 1.2592149489339338e-05
+      }
+     ]
+    },
+    {
+     "id": "clm_glacier_smb_step1_g10_ec0",
+     "description": "Step 1 (ymd 10101 tod 1800) row of the traced bareland column (col 10, ctype 1, ec 0, gridcell 10): snow_persistence 1.07538e+10 s, qflx_snwcp_ice 7.47702e-05 mm/s, qflx_glcice_melt 0 mm/s, glc_dyn_runoff_routing 0, wt_glacier 0.99. Pins the SMB laws of GlacierSurfaceMassBalanceMod.F90 (frz = qflx_snwcp_ice where snow_persistence >= 30*86400 or istice, else 0; qflx_glcice = frz - melt; dyn_water_flux = glc_dyn_runoff_routing*(melt - frz)) and the lnd2glc assembly (flux_normalization and qice = qflx_glcice*flux_normalization; tsrf/topo are pure copies and are not pinned).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "tsrf_col": [
+       [
+        246.37191142429919,
+        246.37191142429919,
+        246.37191142429919,
+        246.37191142429919,
+        246.37191142429919,
+        246.37191142429919,
+        246.37191142429919,
+        246.37191142429919,
+        246.37191142429919,
+        246.37191142429919,
+        246.37191142429919
+       ]
+      ],
+      "topo_col": [
+       [
+        1896.2827904773276,
+        1896.2827904773276,
+        1896.2827904773276,
+        1896.2827904773276,
+        1896.2827904773276,
+        1896.2827904773276,
+        1896.2827904773276,
+        1896.2827904773276,
+        1896.2827904773276,
+        1896.2827904773276,
+        1896.2827904773276
+       ]
+      ],
+      "snow_persistence": [
+       [
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0
+       ]
+      ],
+      "qflx_snwcp_ice": [
+       [
+        7.477016354742874e-05,
+        7.477016354742874e-05,
+        7.477016354742874e-05,
+        7.477016354742874e-05,
+        7.477016354742874e-05,
+        7.477016354742874e-05,
+        7.477016354742874e-05,
+        7.477016354742874e-05,
+        7.477016354742874e-05,
+        7.477016354742874e-05,
+        7.477016354742874e-05
+       ]
+      ],
+      "qflx_glcice_melt": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "is_ice": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "wtgcell": [
+       [
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01
+       ]
+      ],
+      "wt_glacier": [
+       0.99
+      ],
+      "glc_dyn_runoff_routing": [
+       0.0
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "assertions": [
+      {
+       "variable": "qflx_glcice_frz",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 7.477016354742874e-05
+      },
+      {
+       "variable": "qflx_glcice",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 7.477016354742874e-05
+      },
+      {
+       "variable": "qflx_glcice_dyn_water_flux",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": -0.0
+      },
+      {
+       "variable": "flux_normalization",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 0.9999999999999991
+      },
+      {
+       "variable": "qice",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 7.477016354742867e-05
+      }
+     ]
+    },
+    {
+     "id": "clm_glacier_smb_step7_g16_ec0",
+     "description": "Step 7 (ymd 10101 tod 12600) row of the traced bareland column (col 16, ctype 1, ec 0, gridcell 16): snow_persistence 1.07538e+10 s, qflx_snwcp_ice 2.51555e-05 mm/s, qflx_glcice_melt 0 mm/s, glc_dyn_runoff_routing 0, wt_glacier 1. Pins the SMB laws of GlacierSurfaceMassBalanceMod.F90 (frz = qflx_snwcp_ice where snow_persistence >= 30*86400 or istice, else 0; qflx_glcice = frz - melt; dyn_water_flux = glc_dyn_runoff_routing*(melt - frz)) and the lnd2glc assembly (flux_normalization and qice = qflx_glcice*flux_normalization; tsrf/topo are pure copies and are not pinned).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "tsrf_col": [
+       [
+        238.64489231062555,
+        238.64489231062555,
+        238.64489231062555,
+        238.64489231062555,
+        238.64489231062555,
+        238.64489231062555,
+        238.64489231062555,
+        238.64489231062555,
+        238.64489231062555,
+        238.64489231062555,
+        238.64489231062555
+       ]
+      ],
+      "topo_col": [
+       [
+        1947.9052023767183,
+        1947.9052023767183,
+        1947.9052023767183,
+        1947.9052023767183,
+        1947.9052023767183,
+        1947.9052023767183,
+        1947.9052023767183,
+        1947.9052023767183,
+        1947.9052023767183,
+        1947.9052023767183,
+        1947.9052023767183
+       ]
+      ],
+      "snow_persistence": [
+       [
+        10753788600.0,
+        10753788600.0,
+        10753788600.0,
+        10753788600.0,
+        10753788600.0,
+        10753788600.0,
+        10753788600.0,
+        10753788600.0,
+        10753788600.0,
+        10753788600.0,
+        10753788600.0
+       ]
+      ],
+      "qflx_snwcp_ice": [
+       [
+        2.515550896431604e-05,
+        2.515550896431604e-05,
+        2.515550896431604e-05,
+        2.515550896431604e-05,
+        2.515550896431604e-05,
+        2.515550896431604e-05,
+        2.515550896431604e-05,
+        2.515550896431604e-05,
+        2.515550896431604e-05,
+        2.515550896431604e-05,
+        2.515550896431604e-05
+       ]
+      ],
+      "qflx_glcice_melt": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "is_ice": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "wtgcell": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "wt_glacier": [
+       1.0
+      ],
+      "glc_dyn_runoff_routing": [
+       0.0
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "assertions": [
+      {
+       "variable": "qflx_glcice_frz",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 2.515550896431604e-05
+      },
+      {
+       "variable": "qflx_glcice",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 2.515550896431604e-05
+      },
+      {
+       "variable": "qflx_glcice_dyn_water_flux",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": -0.0
+      },
+      {
+       "variable": "flux_normalization",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 1.0
+      },
+      {
+       "variable": "qice",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 2.515550896431604e-05
+      }
+     ]
+    },
+    {
+     "id": "clm_glacier_smb_step12_g151_ec0",
+     "description": "Step 12 (ymd 10101 tod 21600) row of the traced bareland column (col 151, ctype 1, ec 0, gridcell 151): snow_persistence 1.07538e+10 s, qflx_snwcp_ice 8.60678e-05 mm/s, qflx_glcice_melt 0 mm/s, glc_dyn_runoff_routing 1, wt_glacier 1. Pins the SMB laws of GlacierSurfaceMassBalanceMod.F90 (frz = qflx_snwcp_ice where snow_persistence >= 30*86400 or istice, else 0; qflx_glcice = frz - melt; dyn_water_flux = glc_dyn_runoff_routing*(melt - frz)) and the lnd2glc assembly (flux_normalization and qice = qflx_glcice*flux_normalization; tsrf/topo are pure copies and are not pinned).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "tsrf_col": [
+       [
+        239.2549060188095,
+        239.2549060188095,
+        239.2549060188095,
+        239.2549060188095,
+        239.2549060188095,
+        239.2549060188095,
+        239.2549060188095,
+        239.2549060188095,
+        239.2549060188095,
+        239.2549060188095,
+        239.2549060188095
+       ]
+      ],
+      "topo_col": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "snow_persistence": [
+       [
+        10753797600.0,
+        10753797600.0,
+        10753797600.0,
+        10753797600.0,
+        10753797600.0,
+        10753797600.0,
+        10753797600.0,
+        10753797600.0,
+        10753797600.0,
+        10753797600.0,
+        10753797600.0
+       ]
+      ],
+      "qflx_snwcp_ice": [
+       [
+        8.60678184754862e-05,
+        8.60678184754862e-05,
+        8.60678184754862e-05,
+        8.60678184754862e-05,
+        8.60678184754862e-05,
+        8.60678184754862e-05,
+        8.60678184754862e-05,
+        8.60678184754862e-05,
+        8.60678184754862e-05,
+        8.60678184754862e-05,
+        8.60678184754862e-05
+       ]
+      ],
+      "qflx_glcice_melt": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "is_ice": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "wtgcell": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "wt_glacier": [
+       1.0
+      ],
+      "glc_dyn_runoff_routing": [
+       1.0
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "assertions": [
+      {
+       "variable": "qflx_glcice_frz",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 8.60678184754862e-05
+      },
+      {
+       "variable": "qflx_glcice",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 8.60678184754862e-05
+      },
+      {
+       "variable": "qflx_glcice_dyn_water_flux",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": -8.60678184754862e-05
+      }
+     ]
+    },
+    {
+     "id": "clm_glacier_smb_step1_g1_ec0",
+     "description": "Step 1 (ymd 10101 tod 1800) row of the traced bareland column (col 1, ctype 1, ec 0, gridcell 1): snow_persistence 1.07538e+10 s, qflx_snwcp_ice 0 mm/s, qflx_glcice_melt 0 mm/s, glc_dyn_runoff_routing 0, wt_glacier 1. Pins the SMB laws of GlacierSurfaceMassBalanceMod.F90 (frz = qflx_snwcp_ice where snow_persistence >= 30*86400 or istice, else 0; qflx_glcice = frz - melt; dyn_water_flux = glc_dyn_runoff_routing*(melt - frz)) and the lnd2glc assembly (flux_normalization and qice = qflx_glcice*flux_normalization; tsrf/topo are pure copies and are not pinned).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "tsrf_col": [
+       [
+        226.60113370692974,
+        226.60113370692974,
+        226.60113370692974,
+        226.60113370692974,
+        226.60113370692974,
+        226.60113370692974,
+        226.60113370692974,
+        226.60113370692974,
+        226.60113370692974,
+        226.60113370692974,
+        226.60113370692974
+       ]
+      ],
+      "topo_col": [
+       [
+        2824.921026576389,
+        2824.921026576389,
+        2824.921026576389,
+        2824.921026576389,
+        2824.921026576389,
+        2824.921026576389,
+        2824.921026576389,
+        2824.921026576389,
+        2824.921026576389,
+        2824.921026576389,
+        2824.921026576389
+       ]
+      ],
+      "snow_persistence": [
+       [
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0,
+        10753777800.0
+       ]
+      ],
+      "qflx_snwcp_ice": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "qflx_glcice_melt": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "is_ice": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "wtgcell": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "wt_glacier": [
+       1.0
+      ],
+      "glc_dyn_runoff_routing": [
+       0.0
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "assertions": [
+      {
+       "variable": "qflx_glcice_frz",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 0.0
+      },
+      {
+       "variable": "qflx_glcice",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 0.0
+      },
+      {
+       "variable": "qflx_glcice_dyn_water_flux",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 0.0
+      },
+      {
+       "variable": "flux_normalization",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 1.0
+      },
+      {
+       "variable": "qice",
+       "time": 0,
+       "coords": {
+        "grc": 1,
+        "glc_class": 1
+       },
+       "expected": 0.0
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

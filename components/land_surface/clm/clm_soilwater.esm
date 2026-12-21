@@ -1,0 +1,2475 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "clm_soilwater",
+  "description": "CTSM/CLM soil hydrology (stage 2 of the EqESM project): the moisture-based form of the Richards equation of SoilWaterMovementMod.F90 (ctsm5.4.063, cesm3.0-alphabranch checkout, instrumented fork clm 23f27ad1f) on the column_nonuniform_1d grid, pinned against the stage-1 dump stage1/dumps/clm/clm_soilwater_mf.csv (LID 261115-072006, case I2000Clm60Sp_clm_inst). The traced case runs soilwater_movement_method = 1 (the moisture_form branch of SoilWaterMovementMod.F90:984-1448, not the zengdecker2009 head-based form), upper_boundary_condition = 1 (bc_flux: qin(1) = qflx_infl, :1685) and lower_boundary_condition = 2 (bc_zero_flux: qout(nlayers) = 0, :1848-1851), all from the case's lnd_in, with soil_layerstruct_predefined = '20SL_8.5m' (nlevsoi = 20, nlevgrnd = 25) and nbedrock = 20 for the pinned columns (the solve runs over nlayers = nbedrock(c) layers). The dump (dump_soilwater_mf of clm_dump_mod.F90, entry row at the top of the column spatial loop, exit row after the adaptive substep loop) carries the pre-solve state (h2osoi_liq/h2osoi_ice profiles, dz/zi geometry, per-layer pedotransfer parameters watsat/sucsat/bsw/hksat, qflx_infl, per-layer qflx_rootsoi) and the post-solve h2osoi profiles with the last substep's law evaluation (vwc_liq, hk, smp, dhkdw, dsmpdw, qin, qout, nsubsteps, dtime). The state is the volumetric liquid water content theta = vwc_liq = h2osoi_liq/(dz*denh2o) (:1204) and the PDE is d(theta)/dt = -D(q,lev) - e with q the ESD (upward-positive) face flux, the CLM qout (downward-positive) negated: q_face = -hk*(gradpsi + 1), the standard Darcy form of CLM's qout(j) = -hk*(smp(j+1)-smp(j))/1000/(z(j+1)-z(j)) + hk (:1709-1711) in the bottom-up ESD coordinates. The soil retention laws are the Clapp-Hornberger (1978) closures: smp = -sucsat*s^(-bsw) (SoilWaterRetentionCurveClappHornberg1978Mod.F90:115; the moisture_form applies NO smpmin floor, unlike the zengdecker2009 branch at SoilWaterMovementMod.F90:750) and hk = imped*hksat*s^(2*bsw+3) (:75), with the ice impedance imped = 10^(-e_ice*icefrac) (IceImpedance, SoilWaterMovementMod.F90:2158); the relative-saturation clamps s2 = min(max(vwc/watsat, 0.01), 1) at the nodes (:1511-1514) and s1 = min(max(0.5*(s2(j)+s2(j+1)), 0.01), 1) at the interfaces (:1517-1529) are carried, with the interface value at the bottom face equal to the bottom node value (:1519-1520). The face hydraulic conductivity uses the layer ABOVE the face (soil_hk(c,j,...) binds hksat_col(c,j)/bsw_col(c,j), :69-70, with j the CLM layer above interface j), i.e. ESD hksat/bsw of lev n at face n. The pedotransfer parameters are dumped per layer (they vary per column and per layer: watsat 0.39..0.68, bsw 3.7..11.7 over the traced columns; the W2 pins' uniform values were Python-reconstructed averages and are superseded). The per-layer root sink e = qflx_rootsoi/(1000*dz) (:1916, :1928, vert_trans_sink positive to atm) and the infiltration qflx_infl ARE dumped (W2 coverage gap closed), so the top face q_face[NLEV+1] = -qflx_infl (:1685) and the tendency dtheta/dt = -D/1000 - e are pinned. The flux-derivative columns dhkdw = d(hk)/d(s1) (the interface-saturation derivative, compute_hydraulic_properties :1531) and dsmpdw = d(smp)/d(vwc) (dsmpds/watsat, :1535) are pinned too. The ice fraction: h2osoi_ice is dumped and is 0 in all traced rows (January, the traced columns are bare-soil/vegetated non-permafrost), so the tests pin the ice-free limit icefrac = 0 (imped = 1). Column water budget: the .esm's col_water_flux = denh2o*integral(dtheta/dt, lev) = denh2o*(qflx_infl - sum_j qflx_rootsoi_j)/1000 [kg/m2/s] telescopes to the boundary fluxes, and the CESM actual column tendency sum_j(h2osoi_liq_exit_j - h2osoi_liq_entry_j)/dtime agrees with it at round-off (max |residual| = 1.5e-16 kg/m2/s over the 158 traced rows of the dump; the tridiagonal solve's linearization terms telescope to the boundary fluxes, so the budget assertion pins at abs 1e-15 kg/m2/s with the dump-measured residual as the stated tolerance basis). The pinned states are the nsubsteps = 1 (step, column) entries (2,86), (2,83) and (10,78) \u2014 all nbedrock = 20 (the full 20-layer solve), ctype 1 \u2014 where the exit-row laws sit at the entry profile. The flux divergence D(q_face, lev) is lowered by the ESD rule face_flux_D_lev_supplied_faces ((F[k+1]-F[k])/dz[k], priority 0, grids/column_nonuniform_1d/rules) and the face pressure gradient by the stencil interface_flux_K_lev applied with a unit conductivity; the interface geometry (zc, dz) is derived from the ze coordinate by the grid's own templates (column_cell_center / column_cell_thickness).",
+  "tags": [
+   "eqesm:stage2",
+   "model:land_surface",
+   "soil-hydrology"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "Lawrence, D. M., Fisher, R. A., Koven, C. D., Oleson, K. W., Swenson, S. C., Bonan, G., et al. (2019). The Community Land Model Version 5: Description of New Features, Benchmarking, and Impact of Forcing Uncertainty. Journal of Advances in Modeling Earth Systems, 11(12), 4245-4287.",
+    "doi": "10.1029/2018MS001583"
+   },
+   {
+    "citation": "CTSM (Community Terrestrial Systems Model), ESCOMP/CTSM, ctsm5.4.063 (cesm3.0-alphabranch): the CLM land-surface source - SoilWaterMovementMod.F90 (the moisture-based Richards equation) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CTSM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ],
+  "license": "MIT"
+ },
+ "index_sets": {
+  "lev": {
+   "kind": "interval",
+   "size": "NLEV"
+  },
+  "lev_nodes": {
+   "kind": "interval",
+   "size": {
+    "op": "+",
+    "args": [
+     "NLEV",
+     1
+    ]
+   }
+  }
+ },
+ "metaparameters": {
+  "NLEV": {
+   "type": "integer",
+   "default": 20,
+   "description": "number of soil layers of the traced run (nlevsoi = 20 for soil_layerstruct_predefined = '20SL_8.5m' in the case's lnd_in; nlevgrnd = 25), the column_nonuniform_1d grid's NLEV bound at the import edge, [-]"
+  }
+ },
+ "models": {
+  "SoilWater": {
+   "expression_template_imports": [
+    {
+     "ref": "./clm_templates.esm"
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/column_nonuniform_1d/grid.esm",
+     "bindings": {
+      "NLEV": "NLEV"
+     }
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/column_nonuniform_1d/rules/face_flux_D_lev_supplied_faces.esm",
+     "bindings": {
+      "NLEV": "NLEV"
+     }
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/column_nonuniform_1d/rules/integral_lev_whole.esm",
+     "bindings": {
+      "NLEV": "NLEV"
+     }
+    },
+    {
+     "ref": "${ESD_ROOT}/grids/column_nonuniform_1d/stencils/interface_flux_K_lev.esm",
+     "bindings": {
+      "NLEV": "NLEV"
+     }
+    }
+   ],
+   "variables": {
+    "ze": {
+     "type": "parameter",
+     "units": "m",
+     "description": "interface coordinates of the 20-layer soil column, bottom-up: ze[n] = -zi(NLEV-n+1) for n = 1..20 and ze[21] = 0 (surface), i.e. the negated interface depths of the 20SL_8.5m soil grid of the traced run (zi_1..zi_20 = 0.02, 0.06, ..., 8.6 m, dumped per row by clm_soilwater_mf.csv; the values carry the dump's es26.17 digits, matching CLM's accumulated zi bit-for-bit so the derived cell centers reproduce CLM's node depths z(j) = 0.5*(zi(j-1)+zi(j)) exactly), [m]",
+     "shape": [
+      "lev_nodes"
+     ],
+     "default": 0.0
+    },
+    "watsat": {
+     "type": "parameter",
+     "units": "1",
+     "description": "soil porosity of each layer, dumped per layer per column by clm_soilwater_mf.csv (the surface dataset through the Cosby-1984 pedotransfer of SoilStateInitTimeConstMod.F90; varies per column and per layer, 0.39..0.68 over the traced columns, constant within a texture block of layers), [1]",
+     "shape": [
+      "lev"
+     ],
+     "default": 0.0
+    },
+    "bsw": {
+     "type": "parameter",
+     "units": "1",
+     "description": "Clapp and Hornberger b exponent of each layer, dumped per layer per column by clm_soilwater_mf.csv (3.7..11.7 over the traced columns), [1]",
+     "shape": [
+      "lev"
+     ],
+     "default": 0.0
+    },
+    "sucsat": {
+     "type": "parameter",
+     "units": "mm",
+     "description": "minimum soil suction of each layer, dumped per layer per column by clm_soilwater_mf.csv (88..193 mm over the traced columns), [mm]",
+     "shape": [
+      "lev"
+     ],
+     "default": 0.0
+    },
+    "hksat": {
+     "type": "parameter",
+     "units": "mm/s",
+     "description": "saturated hydraulic conductivity of each layer, dumped per layer per column by clm_soilwater_mf.csv (0.0034..0.0112 mm/s over the traced columns), [mm/s]",
+     "shape": [
+      "lev"
+     ],
+     "default": 0.0
+    },
+    "icefrac": {
+     "type": "parameter",
+     "units": "1",
+     "description": "fraction of pore space filled with ice of each layer; h2osoi_ice is dumped by clm_soilwater_mf.csv and is 0 in all traced rows (January over the traced columns; no permafrost), so the tests pin the ice-free limit icefrac = 0 (imped = 1) and this parameter sits at its default 0, [1]",
+     "shape": [
+      "lev"
+     ],
+     "default": 0.0
+    },
+    "e_ice": {
+     "type": "parameter",
+     "units": "1",
+     "description": "ice-impedance exponent of the ctsm60 paramfile (ctsm60_params.c260518.nc), e_ice = 6.0, [-]",
+     "default": 6.0
+    },
+    "m_to_mm": {
+     "type": "parameter",
+     "units": "mm/m",
+     "description": "meter-to-millimeter conversion m_to_mm = 1000 (SoilWaterMovementMod.F90:65), [mm/m]",
+     "default": 1000.0
+    },
+    "qflx_infl": {
+     "type": "parameter",
+     "units": "mm/s",
+     "description": "infiltration at the soil surface, downward-positive (the bc_flux upper boundary qin(1) = qflx_infl of SoilWaterMovementMod.F90:1685), dumped per row by clm_soilwater_mf.csv (negative in all traced rows: upward surface evaporation); enters the top-face flux q_face[NLEV+1] = -qflx_infl, which the tests pin, [mm/s]",
+     "default": 0.0
+    },
+    "qflx_rootsoi": {
+     "type": "parameter",
+     "units": "mm/s",
+     "description": "vertically distributed transpiration sink of each layer, positive to the atmosphere (vert_trans_sink of compute_RHS_moisture_form, SoilWaterMovementMod.F90:1891, :1916), dumped per row per layer by clm_soilwater_mf.csv (root extraction is concentrated in the top layers; 0 below the root zone), [mm/s]",
+     "shape": [
+      "lev"
+     ],
+     "default": 0.0
+    },
+    "denh2o": {
+     "type": "parameter",
+     "units": "kg/m^3",
+     "description": "density of liquid water denh2o = 1000 kg/m3 (clm_varcon, used by vwc_liq = h2osoi_liq/(dz*denh2o) at SoilWaterMovementMod.F90:1204), the mass conversion of the column water budget col_water_flux, [kg/m^3]",
+     "default": 1000.0
+    },
+    "theta": {
+     "type": "unknown",
+     "units": "m^3/m^3",
+     "description": "volumetric liquid water content state of the moisture-form Richards equation d(theta)/dt = -D(q,lev) - e, equal to CLM's vwc_liq = h2osoi_liq/(dz*denh2o) (SoilWaterMovementMod.F90:1204; the state the moisture_form advances), [m3/m3]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "zc": {
+     "type": "unknown",
+     "units": "m",
+     "description": "layer-center coordinates zc[n] = (ze[n] + ze[n+1])/2, the column_nonuniform_1d cell centers, equal to -z(NLEV-n+1) with z the dump's node depths (0.01..1.36 m), [m]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "dz": {
+     "type": "unknown",
+     "units": "m",
+     "description": "layer thickness dz[n] = ze[n+1] - ze[n] of the column_nonuniform_1d grid, equal to the reversed CLM dz (0.32..0.02 m bottom-up; the CLM soil grid thicknesses, which are exact grid values, so no dumped-thickness parameter is needed, unlike the soiltemp component), [m]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "s_node": {
+     "type": "unknown",
+     "units": "1",
+     "description": "relative saturation at the layer nodes, s_node = min(max(theta/watsat, 0.01), 1), the s2 of SoilWaterMovementMod.F90:1511-1514 (the Fortran applies the same clamp in min-then-max order; equivalent), [1]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "smp": {
+     "type": "unknown",
+     "units": "mm",
+     "description": "soil matric potential smp = -sucsat*s_node^(-bsw) [mm, negative], the Clapp-Hornberger (1978) suction of SoilWaterRetentionCurveClappHornberg1978Mod.F90:115 applied at the nodes (soil_suction template; the moisture_form does NOT apply the smpmin floor of the zengdecker2009 branch, SoilWaterMovementMod.F90:750), [mm]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "psi_m": {
+     "type": "unknown",
+     "units": "m",
+     "description": "soil matric potential as pressure head psi_m = smp/m_to_mm [m, negative], the variable whose face gradient enters the Darcy flux, [m]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "icefrac_face": {
+     "type": "unknown",
+     "units": "1",
+     "description": "interface ice fraction: icefrac_face[1] = icefrac[1] (the bottom face takes the bottom node value, SoilWaterMovementMod.F90:1521), icefrac_face[n] = 0.5*(icefrac[n-1] + icefrac[n]) for faces 2..NLEV (:1524), and 0 dummy above the top face, [1]",
+     "shape": [
+      "lev_nodes"
+     ]
+    },
+    "imped_face": {
+     "type": "unknown",
+     "units": "1",
+     "description": "ice impedance at the interfaces imped = 10^(-e_ice*icefrac_face), IceImpedance of SoilWaterMovementMod.F90:2158 applied to the interface ice fraction, [1]",
+     "shape": [
+      "lev_nodes"
+     ]
+    },
+    "s_face": {
+     "type": "unknown",
+     "units": "1",
+     "description": "relative saturation at the interfaces: s_face[1] = s_node[1] (bottom face, :1519-1520) and s_face[n] = min(max(0.5*(s_node[n-1] + s_node[n]), 0.01), 1) for faces 2..NLEV (:1523, :1528-1529); 0 dummy above the top face, [1]",
+     "shape": [
+      "lev_nodes"
+     ]
+    },
+    "gradpsi": {
+     "type": "unknown",
+     "units": "1",
+     "description": "pressure-head gradient at the interior faces, gradpsi[n] = (psi_m[n] - psi_m[n-1])/(zc[n] - zc[n-1]) over the upward-positive ESD node spacing, i.e. the negative of CLM's num/den = (smp(j+1)-smp(j))/1000/(z(j+1)-z(j)) of SoilWaterMovementMod.F90:1709-1710 (CLM z positive downward); computed by the ESD stencil interface_flux_K_lev applied with a unit interface conductivity so the face-gradient formula has one definition in the discretization library; 0 dummies on the two domain faces, [1]",
+     "shape": [
+      "lev_nodes"
+     ]
+    },
+    "hk_face": {
+     "type": "unknown",
+     "units": "mm/s",
+     "description": "hydraulic conductivity at the interfaces hk_face[n] = imped_face[n]*hksat[n]*s_face[n]^(2*bsw[n]+3), the soil_hk law of SoilWaterRetentionCurveClappHornberg1978Mod.F90:75 with the layer-ABOVE-the-face hksat/bsw (the Fortran binds hksat_col(c,j)/bsw_col(c,j) with j the CLM layer above interface j, :69-70, = ESD lev n at face n) and the node value at the bottom face (:1519-1521, 1531); 0 dummy above the top face, [mm/s]",
+     "shape": [
+      "lev_nodes"
+     ]
+    },
+    "q_face": {
+     "type": "unknown",
+     "units": "mm/s",
+     "description": "liquid water flux at the interfaces, upward-positive (ESD convention): q_face[n] = -hk_face[n]*(gradpsi[n] + 1) at the interior faces, the standard Darcy form q = -k(d(psi)/dz + 1) with z upward, equal to the negative of CLM's downward-positive qout(j) = -hk*(smp(j+1)-smp(j))/1000/(z(j+1)-z(j)) + hk (:1709-1711); q_face[1] = 0 by the bc_zero_flux lower boundary (:1848-1851) and q_face[NLEV+1] = -qflx_infl by the bc_flux upper boundary (:1677), the infiltration entering as the negative (downward) face flux, [mm/s]",
+     "shape": [
+      "lev_nodes"
+     ]
+    },
+    "flux_divergence": {
+     "type": "unknown",
+     "units": "mm/s/m",
+     "description": "vertical divergence of the face flux D(q_face, lev) = (q_face[n+1] - q_face[n])/dz[n] [mm/s/m], lowered by the ESD rule face_flux_D_lev_supplied_faces of grids/column_nonuniform_1d; the flux-divergence term of the moisture-form Richards equation RHS (qin - qout)/(1000*dz) of SoilWaterMovementMod.F90:1916/1928 expressed per meter, [mm/s/m]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "e_vol": {
+     "type": "unknown",
+     "units": "1/s",
+     "description": "volumetric root-transpiration sink e = qflx_rootsoi/(m_to_mm*dz) [1/s], the vert_trans_sink/(1000*dz) of SoilWaterMovementMod.F90:1916/1928, [1/s]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "dthetadt": {
+     "type": "unknown",
+     "units": "1/s",
+     "description": "instantaneous volumetric water content tendency of the moisture-form Richards equation, dtheta/dt = -flux_divergence/m_to_mm - e_vol = (qin - qout - e)/(1000*dz) of SoilWaterMovementMod.F90:1916-1928 in the ESD upward-positive convention, [1/s]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "dhkdw": {
+     "type": "unknown",
+     "units": "mm/s",
+     "description": "derivative of the interface hydraulic conductivity w.r.t. the interface relative saturation, dhkdw[n] = (2*bsw[n]+3)*hk_face[n]/s_face[n] at faces 1..NLEV (the dhkds of soil_hk, SoilWaterRetentionCurveClappHornberg1978Mod.F90:76, evaluated at the interface s1 by compute_hydraulic_properties and dumped as dhkdw_1..20 of clm_soilwater_mf.csv; the layer-above bsw binding is the same as hk_face; hk in mm/s over the dimensionless s, so [mm/s]); 0 dummy above the top face, [mm/s]",
+     "shape": [
+      "lev_nodes"
+     ]
+    },
+    "dsmpdw": {
+     "type": "unknown",
+     "units": "mm",
+     "description": "derivative of the matric potential w.r.t. the volumetric water content at the nodes, dsmpdw[n] = -bsw[n]*smp[n]/(s_node[n]*watsat[n]) = dsmpds/watsat of compute_hydraulic_properties (SoilWaterMovementMod.F90:1535; dsmpds = -bsw*smp/s2 from the CH78 closure, smp in mm over the dimensionless s2/watsat, so [mm]; dumped as dsmpdw_1..20 of clm_soilwater_mf.csv), [mm]",
+     "shape": [
+      "lev"
+     ]
+    },
+    "z_sfc": {
+     "type": "unknown",
+     "units": "m",
+     "description": "surface coordinate ze[1] = 0: the ground lower-bound free name of the grid's integral rules (grids/column_nonuniform_1d, esm-spec 9.6.1), [m]"
+    },
+    "z_top": {
+     "type": "unknown",
+     "units": "m",
+     "description": "top coordinate ze[NLEV+1] = -8.6 m: the model-top upper-bound free name of the grid's integral rules, [m]"
+    },
+    "n_face_top": {
+     "type": "unknown",
+     "units": "1",
+     "description": "the face index of the dummy face above the soil surface, n_face_top = NLEV+1: the shared top-boundary guard of the face laws (icefrac_face, s_face, gradpsi, hk_face, q_face, dhkdw all return their 0/other dummy value there), factored out of the six faq bodies, [1]"
+    },
+    "col_water_flux": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "column-integrated water tendency col_water_flux = denh2o*integral(dtheta/dt, var: lev, lower: z_sfc, upper: z_top) [kg/m2/s], the whole-column integral over the column_nonuniform_1d grid (ESD rule integral_lev_whole). By the telescoping of the flux divergence it equals denh2o*(qflx_infl - sum_j qflx_rootsoi_j)/m_to_mm, the flux-balance form of the CESM column water budget; the pinned expectations are the CESM actual column tendencies sum_j(h2osoi_liq_exit_j - h2osoi_liq_entry_j)/dtime from the dump (derived (not a dump column)). The dump-measured agreement is at round-off (max |budget residual| = 2.6e-13 mm = 1.5e-16 kg/m2/s over the 158 traced rows; the tridiagonal solve's linearization terms telescope to the boundary fluxes, leaving only the es26.17 dump-digit round-off), so the budget assertions carry an absolute tolerance of 1e-15 kg/m2/s (stated tolerance basis: the dump-measured residual with margin), [kg/m^2/s]",
+     "shape": []
+    }
+   },
+   "equations": [
+    {
+     "lhs": "zc",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "column_cell_center",
+      "bindings": {
+       "ze": "ze"
+      }
+     }
+    },
+    {
+     "lhs": "dz",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "column_cell_thickness",
+      "bindings": {
+       "ze": "ze"
+      }
+     }
+    },
+    {
+     "lhs": "s_node",
+     "rhs": {
+      "op": "min",
+      "args": [
+       {
+        "op": "max",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           "theta",
+           "watsat"
+          ]
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.01,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "smp",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "soil_suction",
+      "bindings": {
+       "sucsat": "sucsat",
+       "bsw": "bsw",
+       "s": "s_node"
+      }
+     }
+    },
+    {
+     "lhs": "psi_m",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "smp",
+       "m_to_mm"
+      ]
+     }
+    },
+    {
+     "lhs": "icefrac_face",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "icefrac"
+      ],
+      "output_idx": [
+       "face"
+      ],
+      "ranges": {
+       "face": {
+        "from": "lev_nodes"
+       }
+      },
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "<=",
+         "args": [
+          "face",
+          1
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "icefrac",
+          1
+         ]
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": ">=",
+           "args": [
+            "face",
+            "n_face_top"
+           ]
+          },
+          {
+           "op": "const",
+           "args": [],
+           "value": 0.0,
+           "units": "1"
+          },
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "const",
+             "args": [],
+             "value": 0.5,
+             "units": "1"
+            },
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "icefrac",
+                {
+                 "op": "-",
+                 "args": [
+                  "face",
+                  1
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "icefrac",
+                "face"
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "imped_face",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ice_impedance",
+      "bindings": {
+       "e_ice": "e_ice",
+       "icefrac": "icefrac_face"
+      }
+     }
+    },
+    {
+     "lhs": "s_face",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "s_node"
+      ],
+      "output_idx": [
+       "face"
+      ],
+      "ranges": {
+       "face": {
+        "from": "lev_nodes"
+       }
+      },
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "<=",
+         "args": [
+          "face",
+          1
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "s_node",
+          1
+         ]
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": ">=",
+           "args": [
+            "face",
+            "n_face_top"
+           ]
+          },
+          {
+           "op": "const",
+           "args": [],
+           "value": 0.0,
+           "units": "1"
+          },
+          {
+           "op": "min",
+           "args": [
+            {
+             "op": "max",
+             "args": [
+              {
+               "op": "*",
+               "args": [
+                {
+                 "op": "const",
+                 "args": [],
+                 "value": 0.5,
+                 "units": "1"
+                },
+                {
+                 "op": "+",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "s_node",
+                    {
+                     "op": "-",
+                     "args": [
+                      "face",
+                      1
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "s_node",
+                    "face"
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "op": "const",
+               "args": [],
+               "value": 0.01,
+               "units": "1"
+              }
+             ]
+            },
+            {
+             "op": "const",
+             "args": [],
+             "value": 1.0,
+             "units": "1"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "gradpsi",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "psi_m",
+       "zc"
+      ],
+      "output_idx": [
+       "face"
+      ],
+      "ranges": {
+       "face": {
+        "from": "lev_nodes"
+       }
+      },
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "<=",
+         "args": [
+          "face",
+          1
+         ]
+        },
+        {
+         "op": "const",
+         "args": [],
+         "value": 0.0,
+         "units": "1"
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": ">=",
+           "args": [
+            "face",
+            "n_face_top"
+           ]
+          },
+          {
+           "op": "const",
+           "args": [],
+           "value": 0.0,
+           "units": "1"
+          },
+          {
+           "op": "apply_expression_template",
+           "args": [],
+           "name": "interface_flux_K_lev",
+           "bindings": {
+            "u": "psi_m",
+            "K": {
+             "op": "makearray",
+             "args": [],
+             "regions": [
+              [
+               [
+                1,
+                {
+                 "op": "+",
+                 "args": [
+                  "NLEV",
+                  1
+                 ]
+                }
+               ]
+              ]
+             ],
+             "values": [
+              {
+               "op": "const",
+               "args": [],
+               "value": 1.0,
+               "units": "1"
+              }
+             ]
+            },
+            "n": "face"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "hk_face",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "imped_face",
+       "hksat",
+       "bsw",
+       "s_face"
+      ],
+      "output_idx": [
+       "face"
+      ],
+      "ranges": {
+       "face": {
+        "from": "lev_nodes"
+       }
+      },
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "<=",
+         "args": [
+          "face",
+          1
+         ]
+        },
+        {
+         "op": "apply_expression_template",
+         "args": [],
+         "name": "soil_hydraulic_conductivity",
+         "bindings": {
+          "imped": {
+           "op": "index",
+           "args": [
+            "imped_face",
+            1
+           ]
+          },
+          "hksat": {
+           "op": "index",
+           "args": [
+            "hksat",
+            1
+           ]
+          },
+          "bsw": {
+           "op": "index",
+           "args": [
+            "bsw",
+            1
+           ]
+          },
+          "s": {
+           "op": "index",
+           "args": [
+            "s_face",
+            1
+           ]
+          }
+         }
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": ">=",
+           "args": [
+            "face",
+            "n_face_top"
+           ]
+          },
+          {
+           "op": "const",
+           "args": [],
+           "value": 0.0,
+           "units": "mm/s"
+          },
+          {
+           "op": "apply_expression_template",
+           "args": [],
+           "name": "soil_hydraulic_conductivity",
+           "bindings": {
+            "imped": {
+             "op": "index",
+             "args": [
+              "imped_face",
+              "face"
+             ]
+            },
+            "hksat": {
+             "op": "index",
+             "args": [
+              "hksat",
+              "face"
+             ]
+            },
+            "bsw": {
+             "op": "index",
+             "args": [
+              "bsw",
+              "face"
+             ]
+            },
+            "s": {
+             "op": "index",
+             "args": [
+              "s_face",
+              "face"
+             ]
+            }
+           }
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "q_face",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "hk_face",
+       "gradpsi",
+       "qflx_infl"
+      ],
+      "output_idx": [
+       "face"
+      ],
+      "ranges": {
+       "face": {
+        "from": "lev_nodes"
+       }
+      },
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "<=",
+         "args": [
+          "face",
+          1
+         ]
+        },
+        {
+         "op": "const",
+         "args": [],
+         "value": 0.0,
+         "units": "mm/s"
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": ">=",
+           "args": [
+            "face",
+            "n_face_top"
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "const",
+             "args": [],
+             "value": -1.0,
+             "units": "1"
+            },
+            "qflx_infl"
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "const",
+             "args": [],
+             "value": -1.0,
+             "units": "1"
+            },
+            {
+             "op": "index",
+             "args": [
+              "hk_face",
+              "face"
+             ]
+            },
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "gradpsi",
+                "face"
+               ]
+              },
+              {
+               "op": "const",
+               "args": [],
+               "value": 1.0,
+               "units": "1"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "flux_divergence",
+     "rhs": {
+      "op": "D",
+      "args": [
+       "q_face"
+      ],
+      "wrt": "lev"
+     }
+    },
+    {
+     "lhs": "e_vol",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "qflx_rootsoi",
+       {
+        "op": "*",
+        "args": [
+         "m_to_mm",
+         "dz"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "dthetadt",
+     "rhs": {
+      "op": "-",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           "flux_divergence",
+           "m_to_mm"
+          ]
+         }
+        ]
+       },
+       "e_vol"
+      ]
+     }
+    },
+    {
+     "lhs": "dhkdw",
+     "rhs": {
+      "op": "faq",
+      "args": [
+       "bsw",
+       "hk_face",
+       "s_face"
+      ],
+      "output_idx": [
+       "face"
+      ],
+      "ranges": {
+       "face": {
+        "from": "lev_nodes"
+       }
+      },
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": ">=",
+         "args": [
+          "face",
+          "n_face_top"
+         ]
+        },
+        {
+         "op": "const",
+         "args": [],
+         "value": 0.0,
+         "units": "mm/s"
+        },
+        {
+         "op": "*",
+         "args": [
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              {
+               "op": "const",
+               "args": [],
+               "value": 2.0,
+               "units": "1"
+              },
+              {
+               "op": "index",
+               "args": [
+                "bsw",
+                "face"
+               ]
+              }
+             ]
+            },
+            {
+             "op": "const",
+             "args": [],
+             "value": 3.0,
+             "units": "1"
+            }
+           ]
+          },
+          {
+           "op": "/",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "hk_face",
+              "face"
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "s_face",
+              "face"
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "dsmpdw",
+     "rhs": {
+      "op": "-",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "bsw",
+           "smp"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "s_node",
+           "watsat"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "z_sfc",
+     "rhs": {
+      "op": "index",
+      "args": [
+       "ze",
+       1
+      ]
+     }
+    },
+    {
+     "lhs": "z_top",
+     "rhs": {
+      "op": "index",
+      "args": [
+       "ze",
+       {
+        "op": "+",
+        "args": [
+         "NLEV",
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "n_face_top",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "NLEV",
+       1
+      ]
+     }
+    },
+    {
+     "lhs": "col_water_flux",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "denh2o",
+       {
+        "op": "integral",
+        "args": [
+         "dthetadt"
+        ],
+        "var": "lev",
+        "lower": "z_sfc",
+        "upper": "z_top"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": {
+      "op": "D",
+      "args": [
+       "theta"
+      ],
+      "wrt": "t"
+     },
+     "rhs": "dthetadt"
+    }
+   ],
+   "tests": [
+    {
+     "id": "clm_soilwater_step2_col86",
+     "description": "Step-2 entry profile of traced column 86 (ctype 1, nbedrock = 20, the driest pinned state: s_node = 0.54..0.69, no clamp hit), a nsubsteps = 1 state of the moisture-form Richards equation: theta = vwc_liq initial condition (the last-substep law-evaluation state = the entry profile), ice-free (h2osoi_ice = 0 dumped, icefrac = 0, imped = 1), qflx_infl = -5.783e-6 mm/s (negative = upward surface evaporation) and the per-layer root sink qflx_rootsoi (root extraction peaks at 2..6 cm; tiny negative values at depth) both dumped. Asserts the Clapp-Hornberger suction smp (no smpmin floor under moisture_form), the interface hydraulic conductivity hk_face (layer-above hksat/bsw at each face, node value at the bottom face), its interface-saturation derivative dhkdw = (2*bsw+3)*hk_face/s_face, the node derivative dsmpdw = -bsw*smp/(s_node*watsat), the Darcy face flux q_face = -hk*(gradpsi+1) (upward positive; face 21 = -qflx_infl, the bc_flux top boundary, and the negative face-2/6 values are downward flux), the flux divergence D(q_face, lev) = (q_face[n+1]-q_face[n])/dz[n] in mm/s/m and the instantaneous tendency dtheta/dt = -D/1000 - e_vol (all pinned; the W2 coverage gaps qflx_infl/qflx_rootsoi are closed by the stage-1 clm_soilwater_mf.csv dump, so the top-face flux and the tendency are pinned), plus the column water budget col_water_flux = denh2o*integral(dtheta/dt, lev) = the CESM actual column tendency sum_j(h2osoi_liq_exit_j - h2osoi_liq_entry_j)/dtime from the dump (derived (not a dump column)); the budget assertion carries an absolute tolerance of 1e-15 kg/m2/s (tolerance basis stated in the col_water_flux variable description: the dump-measured round-off residual of the tridiagonal solve's telescoping budget, max 1.5e-16 kg/m2/s over the 158 traced rows). The flux divergence is pinned at lev 10/15/19 only: this dry state's bottom layers carry near-cancelling tiny face fluxes (~1e-9..1e-8 mm/s), where 1-ulp q_face differences amplify past rel 1e-12 in the divergence (measured 9.6e-12), so only the robust levels are pinned (the divergence is still exercised over the full profile through the dthetadt and budget pins). Expected values are the dumped clm_soilwater_mf.csv columns (or derived from them as stated), following SoilWaterMovementMod.F90:1511-1535 (compute_hydraulic_properties), :1709-1711 (compute_moisture_fluxes_and_derivs) and :1916-1928 (compute_RHS_moisture_form).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "ze": [
+       -8.6,
+       -7.46,
+       -6.42,
+       -5.48,
+       -4.640000000000001,
+       -3.9000000000000004,
+       -3.2600000000000002,
+       -2.72,
+       -2.2800000000000002,
+       -1.8800000000000001,
+       -1.52,
+       -1.2,
+       -0.9199999999999999,
+       -0.6799999999999999,
+       -0.48,
+       -0.32,
+       -0.2,
+       -0.12,
+       -0.06,
+       -0.02,
+       0.0
+      ],
+      "watsat": [
+       0.4497448477447216,
+       0.4497448477447216,
+       0.4497448477447216,
+       0.4497448477447216,
+       0.4497448477447216,
+       0.4497448477447216,
+       0.4497448477447216,
+       0.4497448477447216,
+       0.4497448477447216,
+       0.4497448477447216,
+       0.45296326633409356,
+       0.45296326633409356,
+       0.4509513728229816,
+       0.4509513728229816,
+       0.45147817874042806,
+       0.46029434799634494,
+       0.5021015696026729,
+       0.5048109237979008,
+       0.5067461767944923,
+       0.5079073285924471
+      ],
+      "bsw": [
+       9.381453522205353,
+       9.381453522205353,
+       9.381453522205353,
+       9.381453522205353,
+       9.381453522205353,
+       9.381453522205353,
+       9.381453522205353,
+       9.381453522205353,
+       9.381453522205353,
+       9.381453522205353,
+       9.40361647939682,
+       9.40361647939682,
+       9.422529759407045,
+       9.422529759407045,
+       8.737003453137325,
+       7.522477349721468,
+       6.138110003295312,
+       5.886140063139109,
+       5.706161534456107,
+       5.598174417246305
+      ],
+      "sucsat": [
+       193.26285577479072,
+       193.28065567797077,
+       193.29682256251044,
+       193.31135642840974,
+       193.32425727566869,
+       193.33552510428726,
+       193.34515991426545,
+       193.35316170560327,
+       193.36002038389282,
+       193.36622585472622,
+       191.8176836368259,
+       191.82355688866753,
+       168.91453538283162,
+       168.91945209302497,
+       143.55769636096562,
+       116.35881563926077,
+       88.07197348450809,
+       88.07197348450809,
+       88.07197348450809,
+       88.07197348450809
+      ],
+      "hksat": [
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.004999584944273956,
+       0.004999584944273956,
+       0.006350756174789833,
+       0.008122163844403878,
+       0.011155565365285815,
+       0.011177189913344883,
+       0.011188642019902308,
+       0.011194400707332294
+      ],
+      "icefrac": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "qflx_infl": -5.782852368817726e-06,
+      "qflx_rootsoi": [
+       -6.475921260384742e-09,
+       -1.3920780623271748e-08,
+       -2.7469823180455033e-08,
+       -5.001537384357285e-08,
+       -8.525220401900935e-08,
+       -1.3394157293012238e-07,
+       -1.9315579010015944e-07,
+       -2.55012055748495e-07,
+       -4.229046523866759e-07,
+       -8.191524435641748e-07,
+       -1.7351615740861958e-06,
+       -2.813030558233313e-06,
+       -5.945392314424858e-06,
+       -1.0050229892338526e-05,
+       -1.3046420778929895e-05,
+       -6.466317861789409e-06,
+       4.662439888035353e-06,
+       1.699012351710438e-05,
+       2.067908311576642e-05,
+       0.0
+      ]
+     },
+     "initial_conditions": {
+      "theta": [
+       0.2433835021352509,
+       0.2433843700593297,
+       0.2433854596282946,
+       0.24338683866758135,
+       0.2433886181605321,
+       0.24339094951829185,
+       0.24339407005628846,
+       0.24339805890654712,
+       0.240897215494033,
+       0.23994313378311236,
+       0.24416785645925834,
+       0.24655857240802403,
+       0.24492719088765444,
+       0.26568622307209966,
+       0.31031068947949714,
+       0.30615275320345864,
+       0.29811764115185757,
+       0.2976506272388598,
+       0.2942066207186371,
+       0.2920733113402118
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "assertions": [
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 1
+       },
+       "expected": -61368.86350798252
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 5
+       },
+       "expected": -61376.256399710095
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": -70175.26275320779
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 15
+       },
+       "expected": -3799.796768291303
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 20
+       },
+       "expected": -1950.0136039933852
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 2
+       },
+       "expected": 6.825370730441008e-09
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 6
+       },
+       "expected": 6.8289405625051754e-09
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 10
+       },
+       "expected": 5.227881937911487e-09
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 15
+       },
+       "expected": 6.458551963215129e-07
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 20
+       },
+       "expected": 4.6481867304071854e-06
+      },
+      {
+       "variable": "dhkdw",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 2
+       },
+       "expected": 2.7448425609396855e-07
+      },
+      {
+       "variable": "dhkdw",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 10
+       },
+       "expected": 2.1283251000796093e-07
+      },
+      {
+       "variable": "dhkdw",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 20
+       },
+       "expected": 0.00011420117778662747
+      },
+      {
+       "variable": "dsmpdw",
+       "time": 0,
+       "coords": {
+        "lev": 2
+       },
+       "expected": 2365652.7490897696
+      },
+      {
+       "variable": "dsmpdw",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": 2743758.3045108286
+      },
+      {
+       "variable": "dsmpdw",
+       "time": 0,
+       "coords": {
+        "lev": 20
+       },
+       "expected": 37375.94585779287
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 2
+       },
+       "expected": -6.802834780833395e-09
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 6
+       },
+       "expected": -6.848122796517992e-09
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 10
+       },
+       "expected": 3.0083905367142394e-08
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 15
+       },
+       "expected": -7.561909080224442e-05
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 20
+       },
+       "expected": -6.211873867071211e-06
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 21
+       },
+       "expected": 5.782852368817726e-06
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": -3.7109217814221094e-07
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 15
+       },
+       "expected": 2.43088261526962e-05
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 19
+       },
+       "expected": 1.5238084853857234e-06
+      },
+      {
+       "variable": "dthetadt",
+       "time": 0,
+       "coords": {
+        "lev": 2
+       },
+       "expected": 1.3390665442061253e-11
+      },
+      {
+       "variable": "dthetadt",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": 2.6465156324871405e-09
+      },
+      {
+       "variable": "dthetadt",
+       "time": 0,
+       "coords": {
+        "lev": 19
+       },
+       "expected": -5.185008863795462e-07
+      },
+      {
+       "variable": "col_water_flux",
+       "time": 0,
+       "expected": -6.050645292278291e-06,
+       "tolerance": {
+        "abs": 1e-15
+       }
+      }
+     ]
+    },
+    {
+     "id": "clm_soilwater_step2_col83",
+     "description": "Step-2 entry profile of traced column 83 (ctype 1, nbedrock = 20, the wettest pinned state: s_node = 0.73..0.81, no clamp hit), a nsubsteps = 1 state, same pin set as clm_soilwater_step2_col86: smp at lev 1/5/10/15/20, hk_face at face 2/6/10/15/20, dhkdw at face 2/10/20, dsmpdw at lev 2/10/20, q_face at face 2/6/10/15/20/21 (face 21 = -qflx_infl = -(-1.809e-6)), flux_divergence at lev 2/5/10/15/19, dthetadt at lev 2/10/19 and the column water budget col_water_flux (abs tolerance 1e-15 kg/m2/s, basis as stated in the variable description), all from the clm_soilwater_mf.csv dump (LID 261115-072006). The near-saturated profile (large downward drainage fluxes q ~ -1e-5..-3e-5 mm/s at the mid faces, small upward top flux) and its larger hydraulic conductivities (hk_face ~ 1e-5..2e-5 mm/s, orders above the dry state's 1e-8) exercise the same laws in the wet regime; qflx_infl = -1.809e-6 mm/s and the (tiny) root sink are the dumped values.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "ze": [
+       -8.6,
+       -7.46,
+       -6.42,
+       -5.48,
+       -4.640000000000001,
+       -3.9000000000000004,
+       -3.2600000000000002,
+       -2.72,
+       -2.2800000000000002,
+       -1.8800000000000001,
+       -1.52,
+       -1.2,
+       -0.9199999999999999,
+       -0.6799999999999999,
+       -0.48,
+       -0.32,
+       -0.2,
+       -0.12,
+       -0.06,
+       -0.02,
+       0.0
+      ],
+      "watsat": [
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5413636789486225,
+       0.5464709323900663,
+       0.5536210872080876,
+       0.6617026490883461,
+       0.6684418551970261,
+       0.6732555738460835,
+       0.6761438050355177
+      ],
+      "bsw": [
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       8.427974737930299,
+       7.9530001678760245,
+       7.28803576980004,
+       6.797792656208919,
+       6.171046488101666,
+       5.723370653739343,
+       5.454765153121948
+      ],
+      "sucsat": [
+       186.84114150283284,
+       186.9524796278563,
+       187.0536032459969,
+       187.1445123572546,
+       187.2252069616294,
+       187.29568705912132,
+       187.35595264973037,
+       187.40600373345652,
+       187.44890466236464,
+       187.48771978851963,
+       187.52244911192145,
+       187.5530926325701,
+       187.5796503504656,
+       187.60212226560796,
+       187.61029387111427,
+       187.61029387111427,
+       133.73311536718714,
+       133.73311536718714,
+       133.73311536718714,
+       133.73311536718714
+      ],
+      "hksat": [
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.003393391374211027,
+       0.004464464191493051,
+       0.004518001781042365,
+       0.0064365578981448604,
+       0.006454479659729217,
+       0.006463983076445926,
+       0.006468765079222296
+      ],
+      "icefrac": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "qflx_infl": -1.8092795402324626e-06,
+      "qflx_rootsoi": [
+       -3.6872547063339704e-09,
+       -7.891337109473151e-09,
+       -1.3887218436976686e-08,
+       -2.1205845040737383e-08,
+       -3.082860169374218e-08,
+       -4.2246870203646784e-08,
+       -5.254610101403148e-08,
+       -5.4305506162073373e-08,
+       -5.141397099997312e-08,
+       -3.9896994510044987e-08,
+       -2.503857766527451e-08,
+       -1.1174013522595023e-08,
+       3.5752509969012337e-09,
+       4.2054500656190185e-08,
+       9.7718882255031e-08,
+       1.3870516360350725e-07,
+       1.025196658060131e-07,
+       9.687628574655918e-09,
+       -4.0132333324337785e-08,
+       0.0
+      ]
+     },
+     "initial_conditions": {
+      "theta": [
+       0.41271549991573564,
+       0.39646363467092877,
+       0.3982479049156836,
+       0.4052068433636475,
+       0.40683714285144684,
+       0.40532218507177264,
+       0.4039396163879412,
+       0.4061483113156682,
+       0.41195381448236373,
+       0.41734310774079286,
+       0.41951714324991096,
+       0.41887850443952673,
+       0.41643222043049566,
+       0.41300841219736256,
+       0.40602558080795614,
+       0.39659849573865374,
+       0.4370628930271554,
+       0.42086719102028164,
+       0.4071931141148067,
+       0.3979945016274169
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "assertions": [
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 1
+       },
+       "expected": -1839.1240559474152
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 5
+       },
+       "expected": -2079.7477565724544
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": -1679.960837555306
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 15
+       },
+       "expected": -1992.0599388842295
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 20
+       },
+       "expected": -2408.3445791551926
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 2
+       },
+       "expected": 1.045596117178827e-05
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 6
+       },
+       "expected": 1.1247738189175583e-05
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 10
+       },
+       "expected": 1.7026883668756572e-05
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 15
+       },
+       "expected": 2.088851162443637e-05
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 20
+       },
+       "expected": 4.918992110648333e-06
+      },
+      {
+       "variable": "dhkdw",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 2
+       },
+       "expected": 0.00027779796232467875
+      },
+      {
+       "variable": "dhkdw",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 10
+       },
+       "expected": 0.000441402597831487
+      },
+      {
+       "variable": "dhkdw",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 20
+       },
+       "expected": 0.00011466197064891037
+      },
+      {
+       "variable": "dsmpdw",
+       "time": 0,
+       "coords": {
+        "lev": 2
+       },
+       "expected": 54882.77175057444
+      },
+      {
+       "variable": "dsmpdw",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": 33925.724989861665
+      },
+      {
+       "variable": "dsmpdw",
+       "time": 0,
+       "coords": {
+        "lev": 20
+       },
+       "expected": 33007.878333414934
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 2
+       },
+       "expected": -3.332115904627569e-06
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 6
+       },
+       "expected": -1.0151675933466306e-05
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 10
+       },
+       "expected": -2.5723859831175427e-05
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 15
+       },
+       "expected": -2.732447193414115e-06
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 20
+       },
+       "expected": 1.5154876442487132e-07
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 21
+       },
+       "expected": 1.8092795402324626e-06
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 2
+       },
+       "expected": -4.493809933897782e-06
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 5
+       },
+       "expected": 2.7939903210483527e-06
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": 2.8744127645124766e-06
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 15
+       },
+       "expected": 1.79088898049409e-05
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 19
+       },
+       "expected": -8.525456675033501e-06
+      },
+      {
+       "variable": "dthetadt",
+       "time": 0,
+       "coords": {
+        "lev": 2
+       },
+       "expected": 4.501397758041505e-09
+      },
+      {
+       "variable": "dthetadt",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": -2.763587779762352e-09
+      },
+      {
+       "variable": "dthetadt",
+       "time": 0,
+       "coords": {
+        "lev": 19
+       },
+       "expected": 9.528765008141945e-09
+      },
+      {
+       "variable": "col_water_flux",
+       "time": 0,
+       "expected": -1.8092860077720571e-06,
+       "tolerance": {
+        "abs": 1e-15
+       }
+      }
+     ]
+    },
+    {
+     "id": "clm_soilwater_step10_col78",
+     "description": "Step-10 entry profile of traced column 78 (ctype 1, nbedrock = 20, s_node = 0.52..0.75), a nsubsteps = 1 state with the strongest root extraction of the pinned set (sum_j qflx_rootsoi = 6.70e-5 mm/s, peaking at 12..16 cm; qflx_infl = -7.181e-6 mm/s), so the root-sink terms e_vol and the tendency dtheta/dt are pinned with a dominant e_vol (unlike the other two states where the flux divergence dominates), and the column water budget col_water_flux = -7.421e-5 kg/m2/s is the largest of the three pinned budgets. Same pin set as clm_soilwater_step2_col86: smp at lev 1/5/10/15/20, hk_face at face 2/6/10/15/20, dhkdw at face 2/10/20, dsmpdw at lev 2/10/20, q_face at face 2/6/10/15/20/21, flux_divergence at lev 2/5/10/15/19, dthetadt at lev 2/10/19 and col_water_flux (abs tolerance 1e-15 kg/m2/s), all from the clm_soilwater_mf.csv dump (LID 261115-072006).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "ze": [
+       -8.6,
+       -7.46,
+       -6.42,
+       -5.48,
+       -4.640000000000001,
+       -3.9000000000000004,
+       -3.2600000000000002,
+       -2.72,
+       -2.2800000000000002,
+       -1.8800000000000001,
+       -1.52,
+       -1.2,
+       -0.9199999999999999,
+       -0.6799999999999999,
+       -0.48,
+       -0.32,
+       -0.2,
+       -0.12,
+       -0.06,
+       -0.02,
+       0.0
+      ],
+      "watsat": [
+       0.4417946964263916,
+       0.4417946964263916,
+       0.4417946964263916,
+       0.4417946964263916,
+       0.4417946964263916,
+       0.4417946964263916,
+       0.4417946964263916,
+       0.4417946964263916,
+       0.4417946964263916,
+       0.4417946964263916,
+       0.45191658066991663,
+       0.45191658066991663,
+       0.45474491256655175,
+       0.45474491256655175,
+       0.46622344427915724,
+       0.47620194442470254,
+       0.531584534844912,
+       0.5348026261640695,
+       0.5371012628206107,
+       0.5384804448145353
+      ],
+      "bsw": [
+       7.084974931240081,
+       7.084974931240081,
+       7.084974931240081,
+       7.084974931240081,
+       7.084974931240081,
+       7.084974931240081,
+       7.084974931240081,
+       7.084974931240081,
+       7.084974931240081,
+       7.084974931240081,
+       7.918943652226376,
+       7.918943652226376,
+       8.211858389898447,
+       8.211858389898447,
+       8.318049054358555,
+       7.807618425860772,
+       6.484643151063185,
+       6.185360658381535,
+       5.971587449323214,
+       5.843323523888221
+      ],
+      "sucsat": [
+       161.59409692538725,
+       161.61114268687712,
+       161.62662461703763,
+       161.6405427158688,
+       161.65289698337062,
+       161.66368741954312,
+       161.67291402438624,
+       161.68057679790004,
+       161.6871448894833,
+       161.6930874485348,
+       174.1552539196904,
+       174.16189124336336,
+       190.96934096224095,
+       190.97404349555205,
+       180.17546713859372,
+       165.79270519068086,
+       120.4264406965544,
+       120.4264406965544,
+       120.4264406965544,
+       120.4264406965544
+      ],
+      "hksat": [
+       0.005364558079579147,
+       0.005364558079579147,
+       0.005364558079579147,
+       0.005364558079579147,
+       0.005364558079579147,
+       0.005364558079579147,
+       0.005364558079579147,
+       0.005364558079579147,
+       0.005364558079579147,
+       0.005364558079579147,
+       0.004826518237514609,
+       0.004826518237514609,
+       0.0043424412507970574,
+       0.0043424412507970574,
+       0.004861291837359375,
+       0.005361914174218316,
+       0.007670550626360275,
+       0.0076826899713102375,
+       0.007689115333805835,
+       0.00769234541181581
+      ],
+      "icefrac": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "qflx_infl": -7.181492306198952e-06,
+      "qflx_rootsoi": [
+       1.0457117145664927e-08,
+       2.3505885440927407e-08,
+       4.9042493763947993e-08,
+       9.452598343195364e-08,
+       1.6723936687795382e-07,
+       2.738738623573852e-07,
+       4.385903567637952e-07,
+       6.200210969744062e-07,
+       9.075873980894505e-07,
+       1.287891633331079e-06,
+       1.7999071019701064e-06,
+       2.5646804976618805e-06,
+       3.962293589575793e-06,
+       6.556844836595947e-06,
+       9.692830475194135e-06,
+       1.1739003550956943e-05,
+       1.1771352175644407e-05,
+       9.148711615242741e-06,
+       5.924048568728474e-06,
+       0.0
+      ]
+     },
+     "initial_conditions": {
+      "theta": [
+       0.3311271031104893,
+       0.302422120454149,
+       0.28601533356332154,
+       0.27359214971839835,
+       0.26279915485778127,
+       0.25677614522934306,
+       0.27301514050663966,
+       0.29396751472171434,
+       0.3018770480372441,
+       0.3038407890207696,
+       0.3260554031714183,
+       0.3217772002886736,
+       0.3257968193977374,
+       0.31983703259635793,
+       0.321370094172911,
+       0.31298297097761435,
+       0.3028801492652587,
+       0.2944768979564748,
+       0.28787800857599943,
+       0.2830639373778436
+      ]
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "assertions": [
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 1
+       },
+       "expected": -1246.36981151769
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 5
+       },
+       "expected": -6411.051691370106
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": -2293.6500884132734
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 15
+       },
+       "expected": -3979.2200919775205
+      },
+      {
+       "variable": "smp",
+       "time": 0,
+       "coords": {
+        "lev": 20
+       },
+       "expected": -5160.321465537844
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 2
+       },
+       "expected": 1.7741447527730025e-05
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 6
+       },
+       "expected": 5.889917776987533e-07
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 10
+       },
+       "expected": 8.203578285241584e-06
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 15
+       },
+       "expected": 3.9821469063946564e-06
+      },
+      {
+       "variable": "hk_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 20
+       },
+       "expected": 7.023515762771793e-07
+      },
+      {
+       "variable": "dhkdw",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 2
+       },
+       "expected": 0.00042484274747511385
+      },
+      {
+       "variable": "dhkdw",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 10
+       },
+       "expected": 0.0002054719226087288
+      },
+      {
+       "variable": "dhkdw",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 20
+       },
+       "expected": 1.943225793675279e-05
+      },
+      {
+       "variable": "dsmpdw",
+       "time": 0,
+       "coords": {
+        "lev": 2
+       },
+       "expected": 55517.78562945238
+      },
+      {
+       "variable": "dsmpdw",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": 53483.44911102046
+      },
+      {
+       "variable": "dsmpdw",
+       "time": 0,
+       "coords": {
+        "lev": 20
+       },
+       "expected": 106525.14795677691
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 2
+       },
+       "expected": 5.437444061878362e-07
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 6
+       },
+       "expected": 3.884526760226589e-07
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 10
+       },
+       "expected": -1.0529465791242725e-05
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 15
+       },
+       "expected": 8.033038237851724e-06
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 20
+       },
+       "expected": 3.281956529512574e-06
+      },
+      {
+       "variable": "q_face",
+       "time": 0,
+       "coords": {
+        "lev_nodes": 21
+       },
+       "expected": 7.181492306198952e-06
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 2
+       },
+       "expected": 2.473304493354299e-07
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 5
+       },
+       "expected": -8.694740071146421e-07
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": 1.1793236567770184e-05
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 15
+       },
+       "expected": -8.836382902694269e-06
+      },
+      {
+       "variable": "flux_divergence",
+       "time": 0,
+       "coords": {
+        "lev": 19
+       },
+       "expected": 3.396310624686004e-05
+      },
+      {
+       "variable": "dthetadt",
+       "time": 0,
+       "coords": {
+        "lev": 2
+       },
+       "expected": -2.699322622593985e-10
+      },
+      {
+       "variable": "dthetadt",
+       "time": 0,
+       "coords": {
+        "lev": 10
+       },
+       "expected": -1.537071332702318e-08
+      },
+      {
+       "variable": "dthetadt",
+       "time": 0,
+       "coords": {
+        "lev": 19
+       },
+       "expected": -1.820643204650719e-07
+      },
+      {
+       "variable": "col_water_flux",
+       "time": 0,
+       "expected": -7.42138999119198e-05,
+       "tolerance": {
+        "abs": 1e-15
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
