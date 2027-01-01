@@ -1291,6 +1291,394 @@
           }
         ]
       }
+    },
+    "copyall_spval_zero": {
+     "description": "The special-value zeroing of the DROF copyall datamode (drof/drof_datamode_copyall_mod.F90:115-131, cdeps1.0.112): x when |x| < 1e28 else 0 - the 1e28 test catches the 1e30 stream spval (SHR_CONST_SPVAL = 1e30, share/shr_const_mod.F90) that marks stream cells without data. Applied to both runoff streams: Forr_rofl = copyall_spval_zero(strm_rofl) and Forr_rofi = copyall_spval_zero(strm_rofi) (the datamode skips the rofi loop entirely when the stream does not carry the field, which the stream itself then fills with the 1e30 spval). The 1e28 threshold is the Fortran literal 1.e28_r8.",
+     "params": [
+      "x"
+     ],
+     "body": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<",
+        "args": [
+         {
+          "op": "abs",
+          "args": [
+           "x"
+          ]
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 1e28,
+          "units": "kg/m^2/s"
+         }
+        ]
+       },
+       "x",
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "kg/m^2/s"
+       }
+      ]
+     }
+    },
+    "density_jra": {
+     "description": "Air density Sa_dens = pbot/(rdair*tbot*(1 + qcoef*shum)) of datm_datamode_jra_advance (datm/datm_datamode_jra_mod.F90:292) with rdair = 287.0423113650487 J/kg/K = SHR_CONST_RDAIR = SHR_CONST_AVOGAD*SHR_CONST_BOLTZ/SHR_CONST_MWDAIR (share/shr_const_mod.F90) and qcoef = 0.6079999804496765, the JRA55 moisture coefficient: the Fortran writes 0.608 as an UNSUFFIXED literal (default real = single precision), so the law actually uses the r4-rounded value r4(0.608) = 0.607999980449676513671875 (see bugs.md; even the exact r8 0.608 differs from r4(0.608) in the 8th decimal, and the exact eps1/eps ratio 0.607717... differs in the 4th decimal, so this is a distinct law from the CLMNCEP density template). tbot [K], pbot [Pa], shum [kg/kg], density [kg/m3].",
+     "params": [
+      "pbot",
+      "tbot",
+      "shum"
+     ],
+     "body": {
+      "op": "/",
+      "args": [
+       "pbot",
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 287.0423113650487,
+          "units": "J/(kg*K)"
+         },
+         "tbot",
+         {
+          "op": "+",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "const",
+              "args": [],
+              "value": 0.6079999804496765,
+              "units": "1"
+             },
+             "shum"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "freezetemp_linear_salt": {
+     "description": "The linear_salt branch of shr_frz_freezetemp (share/shr_frz_mod.F90.in:88, TFREEZE_SALTWATER_OPTION = linear_salt in the DICE case): tfreeze = max(-0.0544*max(s, 0), -2.0) degC, the -0.0544 degC/psu slope with the -2 degC floor of F90:104. Returns degC; the caller adds TKFRZ (the DICE datamode adds tFrz = SHR_CONST_TKFRZ, dice_datamode_ssmi_mod.F90:455). The max(s,0) guard is INSIDE the Fortran function (unlike the mushy branch, where the CICE-lane template applies it at the call site). Distinct law from the cice sea_freezing_temperature template (mushy/Assur branch); the salinity is spelled ppt (numerically identical to psu, PSS-78).",
+     "params": [
+      "s"
+     ],
+     "body": {
+      "op": "max",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": -0.0544,
+          "units": "degC/ppt"
+         },
+         {
+          "op": "max",
+          "args": ["s", {"op": "const", "args": [], "value": 0.0, "units": "ppt"}]
+         }
+        ]
+       },
+       {"op": "const", "args": [], "value": -2.0, "units": "degC"}
+      ]
+     }
+    },
+    "ice_frac_clamp": {
+     "description": "The prescribed-ice-concentration clamp of ice_prescribed_phys (components/cice/src/cicecore/drivers/nuopc/cmeps/ice_prescribed_mod.F90:353-360, the CICE6 nuopc/cmeps prescribed-ice driver used by the F2000climo compset's CICE%PRES): on ocean cells (tmask true) the diddled ice_cov stream value is clamped to the unit interval with the lower branch at eps04 = 1.0e-4 (ice_constants.F90:89): ice_cov < eps04 -> 0, ice_cov > 1 -> 1, else unchanged - the two Fortran ifs are disjoint so the ifelse chain is branch-for-branch identical; on land cells (tmask false) the ice fraction is zeroed. The clamp is live for the sst_HadOIBl_bc file, whose diddled ice_cov leaves [0,1] (record 7 cell lat 54/lon 135: -0.5000450611114502; record 12 cell lat 71.05/lon 185: 1.1105499267578125). land is the 1 = land-cell flag (1 - tmask); ice_cov and the export are fractions [-].",
+     "params": [
+      "ice_cov",
+      "land"
+     ],
+     "body": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "==",
+        "args": [
+         "land",
+         {
+          "op": "const",
+          "args": [],
+          "value": 1.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "1"
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": "<",
+          "args": [
+           "ice_cov",
+           {
+            "op": "const",
+            "args": [],
+            "value": 1e-4,
+            "units": "1"
+           }
+          ]
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         },
+         {
+          "op": "ifelse",
+          "args": [
+           {
+            "op": ">",
+            "args": [
+             "ice_cov",
+             {
+              "op": "const",
+              "args": [],
+              "value": 1.0,
+              "units": "1"
+             }
+            ]
+           },
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           "ice_cov"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "jra_albedo": {
+     "description": "The LY08 latitudinally-varying albedo avg_alb = 0.069 - 0.011*cos(2*lat*degtorad) of datm_datamode_jra_advance (datm/datm_datamode_jra_mod.F90:317, Large & Yeager 2008), with degtorad = SHR_CONST_PI/180.0 (F90:62, SHR_CONST_PI = 3.14159265358979323846); lat [deg] is the model-mesh latitude yc. The 0.069 and 0.011 coefficients are UNSUFFIXED literals in the Fortran (default real = single precision), so the law uses the r4-rounded values 0.0689999982714653 and 0.010999999940395355 (see bugs.md). The net shortwave is then Faxa_swnet = swdn*(1 - avg_alb) (F90:318).",
+     "params": [
+      "lat"
+     ],
+     "body": {
+      "op": "-",
+      "args": [
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0689999982714653,
+        "units": "1"
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.010999999940395355,
+          "units": "1"
+         },
+         {
+          "op": "cos",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "const",
+              "args": [],
+              "value": 2.0,
+              "units": "1"
+             },
+             {
+              "op": "*",
+              "args": [
+               "lat",
+               {
+                "op": "const",
+                "args": [],
+                "value": 0.017453292519943295,
+                "units": "rad/deg"
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "qsat_ssmi": {
+     "description": "The saturation humidity of dice_flux_atmice (dice/dice_flux_atmice_mod.F90:110): qsat(T) = 627572.4/exp(5107.4/T), the exponential form in absolute temperature, in kg/m3 (the Fortran converts to specific humidity by /rbot at the call site, F90:137). Distinct from the CLMNCEP qsat template (vapor-pressure form, specific humidity).",
+     "params": [
+      "T"
+     ],
+     "body": {
+      "op": "/",
+      "args": [
+       {"op": "const", "args": [], "value": 627572.4, "units": "kg/m^3"},
+       {
+        "op": "exp",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           {"op": "const", "args": [], "value": 5107.4, "units": "K"},
+           "T"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "rain_frac_jra": {
+     "description": "The JRA55 rain fraction of the combined-precip split (datm/datm_datamode_jra_mod.F90:301-307): when the streams do not separate rain and snow, the whole precip falls as rain above the freezing point and as snow below it - a step function rain_frac = 1 when tbot >= TKFRZ else 0 (the CLMNCEP rain_snow_frac template is the smooth ramp of shr_precip_mod, a different law). Applied as Faxa_rainl = prec*rain_frac, Faxa_snowl = prec*(1 - rain_frac). The separates-rain-snow stream configuration (strm_Faxa_prrn/prsn present) bypasses this split entirely (F90:297-299).",
+     "params": [
+      "tbot"
+     ],
+     "body": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<",
+        "args": [
+         "tbot",
+         {
+          "op": "apply_expression_template",
+          "args": [],
+          "name": "tkfrz",
+          "bindings": {}
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "1"
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       }
+      ]
+     }
+    },
+    "ssmi_albedo_blend": {
+     "description": "The snow/ice albedo blend of the DICE SSMI datamode (dice/dice_datamode_ssmi_mod.F90:94-97): ax = ai*(1 - snwfrac) + as*snwfrac with the constant snow-cover fraction snwfrac = 0.286 (F90:85, a named snwfrac parameter of the Dice model with provenance). Applied to the four (ice, snow) albedo pairs of F90:86-93: avsdr = blend(0.5, 0.8), anidr = blend(0.7, 0.96), avsdf = blend(0.5, 0.7), anidf = blend(0.7, 0.95), giving 0.5858/0.77436/0.5572/0.7715.",
+     "params": [
+      "ai",
+      "as",
+      "snwfrac"
+     ],
+     "body": {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "ai",
+         {
+          "op": "-",
+          "args": [
+           {"op": "const", "args": [], "value": 1.0, "units": "1"},
+           "snwfrac"
+          ]
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "as",
+         "snwfrac"
+        ]
+       }
+      ]
+     }
+    },
+    "stream_interp": {
+     "description": "The stream time-interpolation law of shr_strdata_advance (streams/dshr_strdata_mod.F90:1292-1391, cdeps1.0.112): the interpolated value is the convex combination of the lower/upper time-bound stream values with the shr_tInterp_getFactors factors, value = flb*lb + fub*ub (linear: flb+fub = 1; nearest/lower/upper: unit vectors), except for the coszen special case where value = lb*cosz/tavCosz by day (the dumped factor flb IS cosz/tavCosz and fub = 0) and 0 at night, i.e. when the true cosz <= 0.001 (the dumped flb is then 0 too; the day flag is 1 by day and 0 at night so the night branch is testable even on a polar-day trace). Shared by every datm datamode; applied by reference in the JRA (cdeps_datm_jra.esm) and CLMNCEP (cdeps_datm_gswp3.esm) Streams models.",
+     "params": [
+      "lb",
+      "ub",
+      "flb",
+      "fub",
+      "day"
+     ],
+     "body": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "==",
+        "args": [
+         "day",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "1"
+       },
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "flb",
+           "lb"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "fub",
+           "ub"
+          ]
+         }
+        ]
+       }
+      ]
+     }
     }
   }
 }

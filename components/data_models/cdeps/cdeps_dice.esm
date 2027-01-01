@@ -1,0 +1,3846 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cdeps_dice",
+  "description": "DICE data-ice component with the SSMI datamode (stage 2 of the EqESM project, milestone M8 DICE part): the prescribed-sea-ice laws of the CDEPS fork (cdeps1.0.112, branch instrument/cdeps-dumps) as transcribed from dice_datamode_ssmi_mod.F90 and dice_flux_atmice_mod.F90 and pinned to the stage-1 instrumentation dumps (stage1/dumps/cdeps/dice_ssmi_{streams,exports}_<pet>.csv, case C_JRA_t62_drof_dice_inst, jobs 12543138/12558364/12560347). The Dice model carries the datamode: the linear_salt freezing temperature tfreeze = max(-0.0544*max(So_s,0), -2) + TKFRZ (share/shr_frz_mod.F90.in:88,104), the clamped stream ice fraction, the flux_Qacc melt/freeze water balance (dice_datamode_ssmi_mod.F90:488-536: Q<0 melt with the Qmin = -300 W/m2 floor and the melt-all-accumulated-water branch, Q>0 freeze with the zero-out and accumulate branches, the 1e-16 water floor, the iFrac = water/waterMax recovery and the iFrac = max(0.01, .) min-fraction with the melth/meltw /= iFrac renormalization; the chained water state is threaded as the water_prev parameter, the somtp precedent of cdeps_docn.esm), the fabricated surface temperature Si_t_fab = 260 +/- 10*cos(cosarg) by hemisphere (F90:461-465), the constant snow/ice albedos (F90:85-97), the net shortwave Faii_swnet (F90:477-480), the ice surface temperature blend Si_t = tfreeze + iFrac*(Si_t_fab - tfreeze) (F90:540), and the 2-pass ice-atmosphere bulk-flux law of dice_flux_atmice (the two identical stability passes mounted as the Pass1/Pass2 submodels of ./cdeps_dice_atmice_step.esm, dice_flux_atmice_mod.F90:159-201; the pass law is the Large & Pond stability math shared with the CMEPS aoflux templates - stability_parameter/stability_parameter_clamp/psi_momentum/psi_scalar/exchange_coefficient_shift of ./cmeps_templates.esm imported by reference, one law one template), then the flux evaluation tau = rbot*ustar^2, sen/lat/lwup/evap (F90:207-219), the 2-m reference temperature/humidity diagnostics (F90:228-240), and the ice/ocean exports: Fioi_swpen = max(0, flux_swpf*Faii_swnet), Fioi_taux/tauy = the atm/ice stress, Fioi_salt = 0, the aerosol exports Fioi_bcpho/bcphi/flxdst (F90:563-580). The stream ice fraction enters post-interpolation (strm_ifrac; the linear time interpolation of the SSMI stream is the shared stream_interp template pinned by the DATM lane, and the DICE streams-layer dump rows are all-zero, see stage1/runs/CDEPS_LANE.md, so the datamode rows carry the interpolated value directly). Tests are pinned to the dump rows at rel 1e-12 throughout (the atmice flux chain included: the 2-pass stability iteration is a chain of transcendentals over the full shr_const constant chain, and the .esm reproduces the shr_const zvir/cpvir exactly, so the pins hold at the dump's double-precision margin - verified by stage1/analysis/check_cdeps_drof_dice.py): a partial-ice cell with the Qmin melt floor (Fioi_melth = -300), a partial-ice cell with Q in (-300, 0) (Fioi_melth = Q), a freeze cell (Q > 0, iFrac > 0, melth = 0), a melt-with-no-ice cell (Q < 0, iFrac = 0, melth = 0), the step-0 init row (first_time, the init-default imports), plus synthetic tests for the branches the trace does not exercise (the Q > 0 & iFrac = 0 water accumulation with the iFrac recovery, the water drawdown, the flux_swpf > 0 shortwave penetration). Coverage gaps: the land-cell branch (imask = 0: Si_ifrac = 0 and the Fioi_* spval exports - the trace filters to imask /= 0 points), the flux_Qacc = .false. OFF branch (dead in the traced run), and the restart_read path (fresh run only). Reference: stage1/EqESM-cesm-cdeps/components/cdeps/dice/.",
+  "tags": [
+   "eqesm:stage2",
+   "data_models",
+   "cdeps",
+   "dice"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CDEPS (Community Data Models for Earth Prediction Systems), ESCOMP/CDEPS (the data-model sources of the instrumented CESM3 fork) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CDEPS"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ],
+  "license": "MIT"
+ },
+ "models": {
+  "Dice": {
+   "expression_template_imports": [
+    {
+     "ref": "./cdeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "strm_ifrac": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.032042025333491445,
+     "description": "SSMI ice-fraction stream value at the traced point after the linear time interpolation of shr_strdata_advance (dice_ssmi_streams_<pet>.csv strm_ifrac; the interpolation law is the shared stream_interp template, pinned by the DATM lane), [-]"
+    },
+    "lat": {
+     "type": "parameter",
+     "units": "deg",
+     "default": -78.59298172037452,
+     "description": "model-mesh latitude yc of the traced point (the dump's lat column), the Si_t_fab hemisphere selector of dice_datamode_ssmi_mod.F90:461-465, [deg]"
+    },
+    "cosarg": {
+     "type": "parameter",
+     "units": "rad",
+     "default": -4.180900360222581,
+     "description": "cosArg = 2*pi*(jday - jday_Sep1)/365 with jday_Sep1 = Sept 1 (ice_comp_nuopc.F90:416,480), the phase of the fabricated surface temperature, [rad]"
+    },
+    "dt": {
+     "type": "parameter",
+     "units": "s",
+     "default": 3600.0,
+     "description": "the dice clock timestep (ice_comp_nuopc.F90, model_dt; 3600 s in the C_JRA case with ATM_NCPL = 24), the water-balance scale of dice_datamode_ssmi_mod.F90:502-515, [s]"
+    },
+    "first_time": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "1 on the InitializeRealize-phase call, 0 on the integration calls (dice_datamode_ssmi_mod.F90:405,431, the dump's first_time column): the water init branch water = flux_Qacc0 where iFrac > 0 else 0 (F90:438-444), [-]"
+    },
+    "flux_swpf": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "fraction of the net shortwave that penetrates the ice (dice_datamode_ssmi_mod.F90, flux_swpf namelist; 0 in the traced run), Fioi_swpen = max(0, flux_swpf*Faii_swnet) (F90:563), [-]"
+    },
+    "flux_Qmin": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": -300.0,
+     "description": "melt-rate floor of the flux_Qacc water balance (dice_datamode_ssmi_mod.F90, Flux_Qmin namelist, namelist_definition_dice.xml:131; -300 W/m2 in the traced run), the max(., Flux_Qmin) of F90:498,503, [W/m2]"
+    },
+    "flux_Qacc0": {
+     "type": "parameter",
+     "units": "kg/m^2",
+     "default": 0.0,
+     "description": "initial accumulated water of a fresh run (dice_datamode_ssmi_mod.F90, flux_Qacc0 namelist; 0 in the traced run), the first_time water init of F90:440, [kg/m2]"
+    },
+    "water_prev": {
+     "type": "parameter",
+     "units": "kg/m^2",
+     "default": 0.0,
+     "description": "the accumulated melt-water state at the start of this advance (the module water array of dice_datamode_ssmi_mod.F90, chained across steps; the tests thread the previous step's dumped water column, the somtp precedent of cdeps_docn.esm), [kg/m2]"
+    },
+    "Sa_z": {
+     "type": "parameter",
+     "units": "m",
+     "default": 10.0,
+     "description": "height of the lowest atmosphere model level (the mediator import Sa_z; 10 m in the traced run), the zbot of dice_flux_atmice_mod.F90:63, [m]"
+    },
+    "Sa_u": {
+     "type": "parameter",
+     "units": "m/s",
+     "default": -5.816983281892725,
+     "description": "zonal wind at zbot (import Sa_u; the ubot of dice_flux_atmice_mod.F90:57), [m/s]"
+    },
+    "Sa_v": {
+     "type": "parameter",
+     "units": "m/s",
+     "default": 0.631260365557185,
+     "description": "meridional wind at zbot (import Sa_v; the vbot of dice_flux_atmice_mod.F90:58), [m/s]"
+    },
+    "Sa_ptem": {
+     "type": "parameter",
+     "units": "K",
+     "default": 269.6434734489795,
+     "description": "potential temperature at zbot (import Sa_ptem; the thbot of dice_flux_atmice_mod.F90:59), [K]"
+    },
+    "Sa_shum": {
+     "type": "parameter",
+     "units": "kg/kg",
+     "default": 0.002209872817602444,
+     "description": "specific humidity at zbot (import Sa_shum; the qbot of dice_flux_atmice_mod.F90:60), [kg/kg]"
+    },
+    "Sa_dens": {
+     "type": "parameter",
+     "units": "kg/m^3",
+     "default": 1.290099932938629,
+     "description": "density of air at zbot (import Sa_dens; the rbot of dice_flux_atmice_mod.F90:61), [kg/m3]"
+    },
+    "Sa_tbot": {
+     "type": "parameter",
+     "units": "K",
+     "default": 269.6434734489795,
+     "description": "temperature at zbot (import Sa_tbot; the tbot of dice_flux_atmice_mod.F90:62), the 2-m tref interpolation anchor of F90:239, [K]"
+    },
+    "So_s": {
+     "type": "parameter",
+     "units": "ppt",
+     "default": 34.12309511784035,
+     "description": "ocean surface salinity (import So_s, psu in the Fortran - spelled ppt, numerically identical, PSS-78), the freezetemp input of dice_datamode_ssmi_mod.F90:455, [ppt]"
+    },
+    "Faxa_swvdr": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 121.79180747654465,
+     "description": "visible-direct shortwave band (import Faxa_swvdr), the Faii_swnet term of dice_datamode_ssmi_mod.F90:477, [W/m2]"
+    },
+    "Faxa_swvdf": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 104.39297783703826,
+     "description": "visible-diffuse shortwave band (import Faxa_swvdf), the Faii_swnet term of dice_datamode_ssmi_mod.F90:479, [W/m2]"
+    },
+    "Faxa_swndr": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 134.84092970617442,
+     "description": "near-IR-direct shortwave band (import Faxa_swndr), the Faii_swnet term of dice_datamode_ssmi_mod.F90:478, [W/m2]"
+    },
+    "Faxa_swndf": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 73.94502596790211,
+     "description": "near-IR-diffuse shortwave band (import Faxa_swndf), the Faii_swnet term of dice_datamode_ssmi_mod.F90:480, [W/m2]"
+    },
+    "Fioo_q": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": -10124.133282646462,
+     "description": "ocean freeze/melt potential (import Fioo_q; q < 0 = melt), the flux_Qacc water-balance driver of dice_datamode_ssmi_mod.F90:496-517, [W/m2]"
+    },
+    "Faxa_bcph1": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 3.675008855402649e-17,
+     "description": "hydrophilic black carbon flux, bin 1 (import Faxa_bcph(1)), the Fioi_bcphi term of dice_datamode_ssmi_mod.F90:577, [kg/m2/s]"
+    },
+    "Faxa_bcph2": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 1.66384130806488e-17,
+     "description": "hydrophilic black carbon flux, bin 2 (import Faxa_bcph(2)), the Fioi_bcpho passthrough of dice_datamode_ssmi_mod.F90:576, [kg/m2/s]"
+    },
+    "Faxa_bcph3": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 6.475049872058216e-16,
+     "description": "hydrophilic black carbon flux, bin 3 (import Faxa_bcph(3)), the Fioi_bcphi term of dice_datamode_ssmi_mod.F90:577, [kg/m2/s]"
+    },
+    "Faxa_dstdry1": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 1.305279940931721e-17,
+     "description": "dry dust flux, bin 1 (import Faxa_dstdry(1)), a Fioi_flxdst term of dice_datamode_ssmi_mod.F90:578-579, [kg/m2/s]"
+    },
+    "Faxa_dstdry2": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "dry dust flux, bin 2 (import Faxa_dstdry(2)), a Fioi_flxdst term of dice_datamode_ssmi_mod.F90:578-579, [kg/m2/s]"
+    },
+    "Faxa_dstdry3": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 5.692984812997026e-16,
+     "description": "dry dust flux, bin 3 (import Faxa_dstdry(3)), a Fioi_flxdst term of dice_datamode_ssmi_mod.F90:578-579, [kg/m2/s]"
+    },
+    "Faxa_dstdry4": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "dry dust flux, bin 4 (import Faxa_dstdry(4)), a Fioi_flxdst term of dice_datamode_ssmi_mod.F90:578-579, [kg/m2/s]"
+    },
+    "Faxa_dstwet1": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 4.537650076206805e-16,
+     "description": "wet dust flux, bin 1 (import Faxa_dstwet(1)), a Fioi_flxdst term of dice_datamode_ssmi_mod.F90:578-579, [kg/m2/s]"
+    },
+    "Faxa_dstwet2": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "wet dust flux, bin 2 (import Faxa_dstwet(2)), a Fioi_flxdst term of dice_datamode_ssmi_mod.F90:578-579, [kg/m2/s]"
+    },
+    "Faxa_dstwet3": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 2.4537451186859395e-14,
+     "description": "wet dust flux, bin 3 (import Faxa_dstwet(3)), a Fioi_flxdst term of dice_datamode_ssmi_mod.F90:578-579, [kg/m2/s]"
+    },
+    "Faxa_dstwet4": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0,
+     "description": "wet dust flux, bin 4 (import Faxa_dstwet(4)), a Fioi_flxdst term of dice_datamode_ssmi_mod.F90:578-579, [kg/m2/s]"
+    },
+    "latice": {
+     "type": "parameter",
+     "units": "J/kg",
+     "default": 333700.0,
+     "description": "latent heat of fusion LATICE = 3.337e5 J/kg (shr_const_mod.F90:53, dice_datamode_ssmi_mod.F90:103), the meltw conversion of F90:499,504 and the ltheat term of dice_flux_atmice_mod.F90:143, [J/kg]"
+    },
+    "waterMax": {
+     "type": "parameter",
+     "units": "kg/m^2",
+     "default": 1000.0,
+     "description": "the accumulated-water cap of the iFrac recovery iFrac = min(1, water/waterMax) (dice_datamode_ssmi_mod.F90:104,523), [kg/m2]"
+    },
+    "karman": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.4,
+     "description": "von Karman constant = 0.4 (shr_const_mod.F90:32, loc_karman of dice_flux_atmice_mod.F90:67), the rdn and exchange-coefficient denominator, [-]"
+    },
+    "g": {
+     "type": "parameter",
+     "units": "m/s^2",
+     "default": 9.80616,
+     "description": "gravitational acceleration = 9.80616 m/s^2 (shr_const_mod.F90:21, loc_g of dice_flux_atmice_mod.F90:66), the hol scale of F90:160, [m/s2]"
+    },
+    "zvir": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.6077930728241563,
+     "description": "SHR_CONST_ZVIR = (RGAS/MWWV)/(RGAS/MWDAIR) - 1 with RGAS = AVOGAD*BOLTZ (share/shr_const_mod.F90), NOT the textbook RWV/RDAIR - 1 (differs at 2.2e-8 relative; see stage1/runs/CDEPS_LANE.md Findings), the thvbot and hol terms of dice_flux_atmice_mod.F90:136,161,185, [-]"
+    },
+    "cpdair": {
+     "type": "parameter",
+     "units": "J/kg/K",
+     "default": 1004.64,
+     "description": "specific heat of dry air CPDAIR = 1004.64 J/kg/K (shr_const_mod.F90:46, loc_cpdair of dice_flux_atmice_mod.F90:5), the cp = cpdair*(1 + cpvir*ssq) of F90:142, [J/kg/K]"
+    },
+    "cpvir": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.8016403885969103,
+     "description": "molecular-weight ratio cpvir = CPWV/CPDAIR - 1 = 1810/1004.64 - 1 (shr_const_mod.F90:48, loc_cpvir of dice_flux_atmice_mod.F90:6), the cp correction of F90:142, [-]"
+    },
+    "latvap": {
+     "type": "parameter",
+     "units": "J/kg",
+     "default": 2501000.0,
+     "description": "latent heat of vaporization LATVAP = 2.501e6 J/kg (shr_const_mod.F90:52, loc_latvap of dice_flux_atmice_mod.F90:8), the ltheat = latvap + latice of F90:143, [J/kg]"
+    },
+    "stebol": {
+     "type": "parameter",
+     "units": "W/m^2/K^4",
+     "default": 5.67e-08,
+     "description": "Stefan-Boltzmann constant STEBOL = 5.67e-8 W/m^2/K^4 (shr_const_mod.F90:22, loc_stebol of dice_flux_atmice_mod.F90:7), the lwup = -stebol*ts^4 of F90:216, [W/m2/K4]"
+    },
+    "zref": {
+     "type": "parameter",
+     "units": "m",
+     "default": 10.0,
+     "description": "reference height of the neutral coefficients zref = 10 m (dice_flux_atmice_mod.F90:63), the rdn denominator log(zref/zzsice) of F90:150 and the alz = log(zbot/zref) of F90:141, [m]"
+    },
+    "zzsice": {
+     "type": "parameter",
+     "units": "m",
+     "default": 0.0005,
+     "description": "ice surface roughness zzsice = 5e-4 m (dice_flux_atmice_mod.F90:65), the rdn denominator of F90:150, [m]"
+    },
+    "ztref": {
+     "type": "parameter",
+     "units": "m",
+     "default": 2.0,
+     "description": "reference height of the 2-m diagnostics ztref = 2 m (dice_flux_atmice_mod.F90:64), the ln0/ln3 interpolation of F90:232-233, [m]"
+    },
+    "tkfrz": {
+     "type": "parameter",
+     "units": "K",
+     "default": 273.15,
+     "description": "temperature of freezing TKFRZ = 273.15 K (shr_const_mod.F90:42, tFrz of dice_datamode_ssmi_mod.F90:106), the tfreeze offset of F90:455, [K]"
+    },
+    "snwfrac": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.286,
+     "description": "snow cover fraction snwfrac = 0.286 (dice_datamode_ssmi_mod.F90:85), the blend weight of the constant snow/ice albedos (F90:94-97), [-]"
+    },
+    "si_t_fab_base": {
+     "type": "parameter",
+     "units": "K",
+     "default": 260.0,
+     "description": "fabricated ice surface temperature mean 260 K (dice_datamode_ssmi_mod.F90:461-465), the Si_t_fab = 260 +/- 10*cos(cosArg) pattern, [K]"
+    },
+    "si_t_fab_amp": {
+     "type": "parameter",
+     "units": "K",
+     "default": 10.0,
+     "description": "fabricated ice surface temperature amplitude 10 K (dice_datamode_ssmi_mod.F90:461-465), the Si_t_fab = 260 +/- 10*cos(cosArg) pattern, [K]"
+    },
+    "umin": {
+     "type": "parameter",
+     "units": "m/s",
+     "default": 1.0,
+     "description": "minimum wind speed umin = 1.0 m/s (dice_flux_atmice_mod.F90:50), the vmag = max(umin, |u,v|) floor of F90:135, [m/s]"
+    },
+    "ice_min_ifrac": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.01,
+     "description": "minimum ice fraction of the flux_Qacc balance: Si_ifrac = max(0.01, Si_ifrac) (dice_datamode_ssmi_mod.F90:521), [-]"
+    },
+    "water_floor": {
+     "type": "parameter",
+     "units": "kg/m^2",
+     "default": 1e-16,
+     "description": "accumulated-water floor of the flux_Qacc balance: if water < 1e-16 then water = 0 (dice_datamode_ssmi_mod.F90:516), [kg/m2]"
+    },
+    "ai_vsdr": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.5,
+     "description": "albedo: ice, visible, direct ai_vsdr = 0.5 (dice_datamode_ssmi_mod.F90:92), the avsdr blend input of F90:94, [-]"
+    },
+    "ai_nidr": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.7,
+     "description": "albedo: ice, near-infrared, direct ai_nidr = 0.7 (dice_datamode_ssmi_mod.F90:90), the anidr blend input of F90:96, [-]"
+    },
+    "ai_vsdf": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.5,
+     "description": "albedo: ice, visible, diffuse ai_vsdf = 0.5 (dice_datamode_ssmi_mod.F90:91), the avsdf blend input of F90:95, [-]"
+    },
+    "ai_nidf": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.7,
+     "description": "albedo: ice, near-infrared, diffuse ai_nidf = 0.7 (dice_datamode_ssmi_mod.F90:89), the anidf blend input of F90:97, [-]"
+    },
+    "as_vsdr": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.8,
+     "description": "albedo: snow, visible, direct as_vsdr = 0.8 (dice_datamode_ssmi_mod.F90:88), the avsdr blend input of F90:94, [-]"
+    },
+    "as_nidr": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.96,
+     "description": "albedo: snow, near-infrared, direct as_nidr = 0.96 (dice_datamode_ssmi_mod.F90:87), the anidr blend input of F90:96, [-]"
+    },
+    "as_vsdf": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.7,
+     "description": "albedo: snow, visible, diffuse as_vsdf = 0.7 (dice_datamode_ssmi_mod.F90:86), the avsdf blend input of F90:95, [-]"
+    },
+    "as_nidf": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.95,
+     "description": "albedo: snow, near-infrared, diffuse as_nidf = 0.95 (dice_datamode_ssmi_mod.F90:85), the anidf blend input of F90:97, [-]"
+    },
+    "tfreeze": {
+     "type": "unknown",
+     "units": "K",
+     "description": "freezing temperature tfreeze = shr_frz_freezetemp(So_s) + TKFRZ (dice_datamode_ssmi_mod.F90:455) with the linear_salt law max(-0.0544*max(So_s,0), -2) degC (share/shr_frz_mod.F90.in:88,104, the freezetemp_linear_salt template), the Si_t blend anchor of F90:540, [K]"
+    },
+    "Si_ifrac_raw": {
+     "type": "unknown",
+     "units": "1",
+     "description": "the stream ice fraction after the erroneous-iFrac fix Si_ifrac = min(1, max(0, strm_ifrac)) (dice_datamode_ssmi_mod.F90:459), before the flux_Qacc water balance, [-]"
+    },
+    "Si_t_fab": {
+     "type": "unknown",
+     "units": "K",
+     "description": "fabricated ice surface temperature before the iFrac blend: Si_t = 260 +/- 10*cos(cosArg), + in the northern hemisphere (yc > 0) and - in the southern (dice_datamode_ssmi_mod.F90:461-465), the dump's Si_t_fab column, [K]"
+    },
+    "Faii_swnet": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "net shortwave diagnostic Faii_swnet = (1-avsdr)*swvdr + (1-anidr)*swndr + (1-avsdf)*swvdf + (1-anidf)*swndf (dice_datamode_ssmi_mod.F90:477-480), the dump's Faii_swnet column, [W/m2]"
+    },
+    "water_init": {
+     "type": "unknown",
+     "units": "kg/m^2",
+     "description": "the accumulated-water state entering this advance: on the InitializeRealize-phase call (first_time = 1) water = flux_Qacc0 where the stream iFrac > 0 else 0 (dice_datamode_ssmi_mod.F90:438-444), else the previous step's water (the water_prev parameter, chained across steps), [kg/m2]"
+    },
+    "Qmeltall": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "the melt potential that would melt all accumulated water in one step Qmeltall = -water*latice/dt (dice_datamode_ssmi_mod.F90:500), the iFrac = 0 melt-branch floor of F90:501, [W/m2]"
+    },
+    "melth_raw": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "melt heat before the iFrac renormalization of the flux_Qacc balance (dice_datamode_ssmi_mod.F90:497-510): Q<0 & iFrac>0: iFrac*max(Q, Qmin); Q<0 & iFrac=0: max(Q, Qmeltall, Qmin); Q>=0: 0, [W/m2]"
+    },
+    "meltw_raw": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "melt water flux before the iFrac renormalization meltw = -melth/latice (dice_datamode_ssmi_mod.F90:499,504), [kg/m2/s]"
+    },
+    "water_after": {
+     "type": "unknown",
+     "units": "kg/m^2",
+     "description": "the accumulated water after the flux_Qacc balance update (dice_datamode_ssmi_mod.F90:497-515): unchanged in the melt Q<0 & iFrac>0 branch, water - meltw*dt in the melt iFrac=0 branch, 0 in the freeze Q>=0 & iFrac>0 branch, water + dt*Q/latice in the freeze iFrac=0 branch, [kg/m2]"
+    },
+    "Si_ifrac_rec": {
+     "type": "unknown",
+     "units": "1",
+     "description": "the ice fraction after the water recovery: if iFrac <= 0 and water > 0 then iFrac = min(1, water/waterMax) (dice_datamode_ssmi_mod.F90:519-523), [-]"
+    },
+    "water": {
+     "type": "unknown",
+     "units": "kg/m^2",
+     "description": "the accumulated melt-water state after the 1e-16 floor (dice_datamode_ssmi_mod.F90:516, the module water array; the dump's water column), the state threaded to the next advance via the water_prev parameter, [kg/m2]"
+    },
+    "Si_ifrac": {
+     "type": "unknown",
+     "units": "1",
+     "description": "the exported ice fraction after the min-fraction clamp Si_ifrac = max(0.01, iFrac) when iFrac > 0 (dice_datamode_ssmi_mod.F90:521), the dump's Si_ifrac column, [-]"
+    },
+    "Si_t": {
+     "type": "unknown",
+     "units": "K",
+     "description": "the exported ice surface temperature Si_t = tfreeze + iFrac*(Si_t_fab - tfreeze) (dice_datamode_ssmi_mod.F90:540), the dump's Si_t column, [K]"
+    },
+    "vmag": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "surface wind magnitude vmag = max(umin, sqrt(ubot^2 + vbot^2)) (dice_flux_atmice_mod.F90:135), coupled to every atmice pass, [m/s]"
+    },
+    "ssq": {
+     "type": "unknown",
+     "units": "kg/kg",
+     "description": "sea surface humidity ssq = qsat(Si_t)/rbot with the qsat_ssmi saturation law (dice_flux_atmice_mod.F90:137), [kg/kg]"
+    },
+    "delt": {
+     "type": "unknown",
+     "units": "K",
+     "description": "potential temperature difference delt = thbot - ts (dice_flux_atmice_mod.F90:139), coupled to every atmice pass, [K]"
+    },
+    "delq": {
+     "type": "unknown",
+     "units": "kg/kg",
+     "description": "humidity difference delq = qbot - ssq (dice_flux_atmice_mod.F90:140), coupled to every atmice pass, [kg/kg]"
+    },
+    "thvbot": {
+     "type": "unknown",
+     "units": "K",
+     "description": "virtual potential temperature thvbot = thbot*(1 + zvir*qbot) (dice_flux_atmice_mod.F90:136), coupled to every atmice pass, [K]"
+    },
+    "alz": {
+     "type": "unknown",
+     "units": "1",
+     "description": "ln(zbot/zref) with zref = 10 m (dice_flux_atmice_mod.F90:141), coupled to every atmice pass, [-]"
+    },
+    "rdn": {
+     "type": "unknown",
+     "units": "1",
+     "description": "neutral exchange coefficient rdn = karman/ln(zref/zzsice) with zref = 10 m and the ice roughness zzsice = 5e-4 m (dice_flux_atmice_mod.F90:150; rhn = ren = rdn, F90:151-152), coupled to every atmice pass, [-]"
+    },
+    "ustar0": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "neutral friction-velocity seed of the stability iteration ustar = rdn*vmag (dice_flux_atmice_mod.F90:155), coupled to the Pass1 mount, [m/s]"
+    },
+    "tstar0": {
+     "type": "unknown",
+     "units": "K",
+     "description": "neutral temperature-scale seed tstar = rhn*delt (dice_flux_atmice_mod.F90:156), coupled to the Pass1 mount, [K]"
+    },
+    "qstar0": {
+     "type": "unknown",
+     "units": "kg/kg",
+     "description": "neutral humidity-scale seed qstar = ren*delq (dice_flux_atmice_mod.F90:157), coupled to the Pass1 mount, [kg/kg]"
+    },
+    "ustar": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "converged friction velocity = the Pass2 mount's ustar (the second pass of the fixed 2-pass sequence of dice_flux_atmice_mod.F90:183-201), the tau = rbot*ustar^2 input of F90:207, [m/s]"
+    },
+    "tstar": {
+     "type": "unknown",
+     "units": "K",
+     "description": "converged temperature scale = the Pass2 mount's tstar, the sen input of dice_flux_atmice_mod.F90:214, [K]"
+    },
+    "qstar": {
+     "type": "unknown",
+     "units": "kg/kg",
+     "description": "converged humidity scale = the Pass2 mount's qstar, the lat input of dice_flux_atmice_mod.F90:215, [kg/kg]"
+    },
+    "stable": {
+     "type": "unknown",
+     "units": "1",
+     "description": "converged stability flag = the Pass2 mount's stable (1 stable, 0 unstable), the 2-m fac interpolation selector of dice_flux_atmice_mod.F90:238, [-]"
+    },
+    "rh": {
+     "type": "unknown",
+     "units": "1",
+     "description": "converged heat exchange coefficient = the Pass2 mount's rh (rhn = ren = rdn, so rh carries the water coefficient too, dice_flux_atmice_mod.F90:151-152,171-172), the bh = karman/rh input of F90:236, [-]"
+    },
+    "tau": {
+     "type": "unknown",
+     "units": "N/m^2",
+     "description": "surface stress tau = rbot*ustar^2 (dice_flux_atmice_mod.F90:207), the taux/tauy/sen/lat inputs of F90:209-215, [N/m2]"
+    },
+    "cp": {
+     "type": "unknown",
+     "units": "J/kg/K",
+     "description": "specific heat of moist air cp = cpdair*(1 + cpvir*ssq) (dice_flux_atmice_mod.F90:142), the sen input of F90:214, [J/kg/K]"
+    },
+    "ltheat": {
+     "type": "unknown",
+     "units": "J/kg",
+     "description": "latent heat for the surface ltheat = latvap + latice (dice_flux_atmice_mod.F90:143), the lat and evap inputs of F90:215,218, [J/kg]"
+    },
+    "bn": {
+     "type": "unknown",
+     "units": "1",
+     "description": "momentum interpolation coefficient bn = karman/rdn (dice_flux_atmice_mod.F90:233), the ln0/ln3 inputs of F90:234-235, [-]"
+    },
+    "bh": {
+     "type": "unknown",
+     "units": "1",
+     "description": "heat interpolation coefficient bh = karman/rh (dice_flux_atmice_mod.F90:234), the ln3/fac inputs of F90:235-238, [-]"
+    },
+    "ln0": {
+     "type": "unknown",
+     "units": "1",
+     "description": "log factor ln0 = log(1 + (ztref/zbot)*(exp(bn) - 1)) (dice_flux_atmice_mod.F90:234), the 2-m fac input of F90:238, [-]"
+    },
+    "ln3": {
+     "type": "unknown",
+     "units": "1",
+     "description": "log factor ln3 = log(1 + (ztref/zbot)*(exp(bn - bh) - 1)) (dice_flux_atmice_mod.F90:235), the 2-m fac input of F90:238, [-]"
+    },
+    "fac_raw": {
+     "type": "unknown",
+     "units": "1",
+     "description": "unclamped 2-m interpolation factor fac = (ln0 - ztref/zbot*(bn - bh))/bh*stable + (ln0 - ln3)/bh*(1 - stable) (dice_flux_atmice_mod.F90:238), [-]"
+    },
+    "fac": {
+     "type": "unknown",
+     "units": "1",
+     "description": "clamped 2-m interpolation factor fac = min(max(fac_raw, 0), 1) (dice_flux_atmice_mod.F90:239), the tref/qref input of F90:240-241, [-]"
+    },
+    "Faii_taux": {
+     "type": "unknown",
+     "units": "N/m^2",
+     "description": "atm/ice zonal stress taux = tau*ubot/vmag (dice_flux_atmice_mod.F90:209), the dump's Faii_taux column, [N/m2]"
+    },
+    "Faii_tauy": {
+     "type": "unknown",
+     "units": "N/m^2",
+     "description": "atm/ice meridional stress tauy = tau*vbot/vmag (dice_flux_atmice_mod.F90:210), the dump's Faii_tauy column, [N/m2]"
+    },
+    "Faii_sen": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "sensible heat flux sen = cp*tau*tstar/ustar (dice_flux_atmice_mod.F90:214), the dump's Faii_sen column, [W/m2]"
+    },
+    "Faii_lat": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "latent heat flux lat = ltheat*tau*qstar/ustar (dice_flux_atmice_mod.F90:215), the dump's Faii_lat column, [W/m2]"
+    },
+    "Faii_lwup": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "longwave upward flux lwup = -stebol*ts^4 (dice_flux_atmice_mod.F90:216), the dump's Faii_lwup column, [W/m2]"
+    },
+    "Faii_evap": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "evaporative water flux evap = lat/ltheat (dice_flux_atmice_mod.F90:218), the dump's Faii_evap column, [kg/m2/s]"
+    },
+    "Si_tref": {
+     "type": "unknown",
+     "units": "K",
+     "description": "2-m reference-height temperature tref = ts + (tbot - ts)*fac (dice_flux_atmice_mod.F90:240), the dump's Si_tref column, [K]"
+    },
+    "Si_qref": {
+     "type": "unknown",
+     "units": "kg/kg",
+     "description": "2-m reference-height specific humidity qref = qbot - delq*fac (dice_flux_atmice_mod.F90:241), the dump's Si_qref column, [kg/kg]"
+    },
+    "Fioi_melth": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "melt heat export after the iFrac renormalization (dice_datamode_ssmi_mod.F90:524-527), the dump's Fioi_melth column, [W/m2]"
+    },
+    "Fioi_meltw": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "melt water export after the iFrac renormalization (dice_datamode_ssmi_mod.F90:524-527), the dump's Fioi_meltw column, [kg/m2/s]"
+    },
+    "Fioi_swpen": {
+     "type": "unknown",
+     "units": "W/m^2",
+     "description": "penetrating shortwave Fioi_swpen = max(0, flux_swpf*Faii_swnet) (dice_datamode_ssmi_mod.F90:563), the dump's Fioi_swpen column, [W/m2]"
+    },
+    "Fioi_taux": {
+     "type": "unknown",
+     "units": "N/m^2",
+     "description": "ice/ocean zonal stress = the atm/ice stress Faii_taux (dice_datamode_ssmi_mod.F90:567), the dump's Fioi_taux column, [N/m2]"
+    },
+    "Fioi_tauy": {
+     "type": "unknown",
+     "units": "N/m^2",
+     "description": "ice/ocean meridional stress = the atm/ice stress Faii_tauy (dice_datamode_ssmi_mod.F90:568), the dump's Fioi_tauy column, [N/m2]"
+    },
+    "Fioi_salt": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "salt flux = 0 (dice_datamode_ssmi_mod.F90:570), the dump's Fioi_salt column, [kg/m2/s]"
+    },
+    "Fioi_bcpho": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "hydrophilic black carbon passthrough Fioi_bcpho = Faxa_bcph(2) (dice_datamode_ssmi_mod.F90:576), the dump's Fioi_bcpho column, [kg/m2/s]"
+    },
+    "Fioi_bcphi": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "hydrophilic black carbon sum Fioi_bcphi = Faxa_bcph(1) + Faxa_bcph(3) (dice_datamode_ssmi_mod.F90:577), the dump's Fioi_bcphi column, [kg/m2/s]"
+    },
+    "Fioi_flxdst": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "dust flux sum over the 4 dry + 4 wet bins (dice_datamode_ssmi_mod.F90:578-579), the dump's Fioi_flxdst column, [kg/m2/s]"
+    },
+    "Si_avsdr": {
+     "type": "unknown",
+     "units": "1",
+     "description": "albedo: ice/snow blended, visible, direct avsdr = ax_vsdr (dice_datamode_ssmi_mod.F90:94), the dump's Si_avsdr column, [-]"
+    },
+    "Si_anidr": {
+     "type": "unknown",
+     "units": "1",
+     "description": "albedo: ice/snow blended, near-infrared, direct anidr = ax_nidr (dice_datamode_ssmi_mod.F90:96), the dump's Si_anidr column, [-]"
+    },
+    "Si_avsdf": {
+     "type": "unknown",
+     "units": "1",
+     "description": "albedo: ice/snow blended, visible, diffuse avsdf = ax_vsdf (dice_datamode_ssmi_mod.F90:95), the dump's Si_avsdf column, [-]"
+    },
+    "Si_anidf": {
+     "type": "unknown",
+     "units": "1",
+     "description": "albedo: ice/snow blended, near-infrared, diffuse anidf = ax_nidf (dice_datamode_ssmi_mod.F90:97), the dump's Si_anidf column, [-]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "tfreeze",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "freezetemp_linear_salt",
+        "bindings": {
+         "s": "So_s"
+        }
+       },
+       "tkfrz"
+      ]
+     }
+    },
+    {
+     "lhs": "Si_ifrac_raw",
+     "rhs": {
+      "op": "min",
+      "args": [
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       },
+       {
+        "op": "max",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         },
+         "strm_ifrac"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Si_t_fab",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "lat",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "deg"
+         }
+        ]
+       },
+       {
+        "op": "+",
+        "args": [
+         "si_t_fab_base",
+         {
+          "op": "*",
+          "args": [
+           "si_t_fab_amp",
+           {
+            "op": "cos",
+            "args": [
+             "cosarg"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         "si_t_fab_base",
+         {
+          "op": "*",
+          "args": [
+           "si_t_fab_amp",
+           {
+            "op": "cos",
+            "args": [
+             "cosarg"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Si_avsdr",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ssmi_albedo_blend",
+      "bindings": {
+       "ai": "ai_vsdr",
+       "as": "as_vsdr",
+       "snwfrac": "snwfrac"
+      }
+     }
+    },
+    {
+     "lhs": "Si_anidr",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ssmi_albedo_blend",
+      "bindings": {
+       "ai": "ai_nidr",
+       "as": "as_nidr",
+       "snwfrac": "snwfrac"
+      }
+     }
+    },
+    {
+     "lhs": "Si_avsdf",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ssmi_albedo_blend",
+      "bindings": {
+       "ai": "ai_vsdf",
+       "as": "as_vsdf",
+       "snwfrac": "snwfrac"
+      }
+     }
+    },
+    {
+     "lhs": "Si_anidf",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ssmi_albedo_blend",
+      "bindings": {
+       "ai": "ai_nidf",
+       "as": "as_nidf",
+       "snwfrac": "snwfrac"
+      }
+     }
+    },
+    {
+     "lhs": "Faii_swnet",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           "Si_avsdr"
+          ]
+         },
+         "Faxa_swvdr"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           "Si_anidr"
+          ]
+         },
+         "Faxa_swndr"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           "Si_avsdf"
+          ]
+         },
+         "Faxa_swvdf"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           "Si_anidf"
+          ]
+         },
+         "Faxa_swndf"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "water_init",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "first_time",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": ">",
+          "args": [
+           "strm_ifrac",
+           {
+            "op": "const",
+            "args": [],
+            "value": 0.0,
+            "units": "1"
+           }
+          ]
+         },
+         "flux_Qacc0",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "kg/m^2"
+         }
+        ]
+       },
+       "water_prev"
+      ]
+     }
+    },
+    {
+     "lhs": "Qmeltall",
+     "rhs": {
+      "op": "/",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "water_init",
+           "latice"
+          ]
+         }
+        ]
+       },
+       "dt"
+      ]
+     }
+    },
+    {
+     "lhs": "melth_raw",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<",
+        "args": [
+         "Fioo_q",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "W/m^2"
+         }
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": ">",
+          "args": [
+           "Si_ifrac_raw",
+           {
+            "op": "const",
+            "args": [],
+            "value": 0.0,
+            "units": "1"
+           }
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "Si_ifrac_raw",
+           {
+            "op": "max",
+            "args": [
+             "Fioo_q",
+             "flux_Qmin"
+            ]
+           }
+          ]
+         },
+         {
+          "op": "max",
+          "args": [
+           "Fioo_q",
+           "Qmeltall",
+           "flux_Qmin"
+          ]
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "W/m^2"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "meltw_raw",
+     "rhs": {
+      "op": "/",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         "melth_raw"
+        ]
+       },
+       "latice"
+      ]
+     }
+    },
+    {
+     "lhs": "water_after",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<",
+        "args": [
+         "Fioo_q",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "W/m^2"
+         }
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": ">",
+          "args": [
+           "Si_ifrac_raw",
+           {
+            "op": "const",
+            "args": [],
+            "value": 0.0,
+            "units": "1"
+           }
+          ]
+         },
+         "water_init",
+         {
+          "op": "+",
+          "args": [
+           "water_init",
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "/",
+              "args": [
+               "melth_raw",
+               "latice"
+              ]
+             },
+             "dt"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": ">",
+          "args": [
+           "Si_ifrac_raw",
+           {
+            "op": "const",
+            "args": [],
+            "value": 0.0,
+            "units": "1"
+           }
+          ]
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "kg/m^2"
+         },
+         {
+          "op": "+",
+          "args": [
+           "water_init",
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "/",
+              "args": [
+               "Fioo_q",
+               "latice"
+              ]
+             },
+             "dt"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "water",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<",
+        "args": [
+         "water_after",
+         "water_floor"
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "kg/m^2"
+       },
+       "water_after"
+      ]
+     }
+    },
+    {
+     "lhs": "Si_ifrac_rec",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<=",
+        "args": [
+         "Si_ifrac_raw",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": ">",
+          "args": [
+           "water",
+           {
+            "op": "const",
+            "args": [],
+            "value": 0.0,
+            "units": "kg/m^2"
+           }
+          ]
+         },
+         {
+          "op": "min",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           {
+            "op": "/",
+            "args": [
+             "water",
+             "waterMax"
+            ]
+           }
+          ]
+         },
+         "Si_ifrac_raw"
+        ]
+       },
+       "Si_ifrac_raw"
+      ]
+     }
+    },
+    {
+     "lhs": "Si_ifrac",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "Si_ifrac_rec",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "max",
+        "args": [
+         "ice_min_ifrac",
+         "Si_ifrac_rec"
+        ]
+       },
+       "Si_ifrac_rec"
+      ]
+     }
+    },
+    {
+     "lhs": "Fioi_melth",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "Si_ifrac_rec",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "/",
+        "args": [
+         "melth_raw",
+         "Si_ifrac"
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "W/m^2"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Fioi_meltw",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "Si_ifrac_rec",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "/",
+        "args": [
+         "meltw_raw",
+         "Si_ifrac"
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "kg/m^2/s"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Si_t",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "tfreeze",
+       {
+        "op": "*",
+        "args": [
+         "Si_ifrac",
+         {
+          "op": "-",
+          "args": [
+           "Si_t_fab",
+           "tfreeze"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "vmag",
+     "rhs": {
+      "op": "max",
+      "args": [
+       "umin",
+       {
+        "op": "sqrt",
+        "args": [
+         {
+          "op": "+",
+          "args": [
+           {
+            "op": "^",
+            "args": [
+             "Sa_u",
+             {
+              "op": "const",
+              "args": [],
+              "value": 2.0,
+              "units": "1"
+             }
+            ]
+           },
+           {
+            "op": "^",
+            "args": [
+             "Sa_v",
+             {
+              "op": "const",
+              "args": [],
+              "value": 2.0,
+              "units": "1"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "ssq",
+     "rhs": {
+      "op": "/",
+      "args": [
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "qsat_ssmi",
+        "bindings": {
+         "T": "Si_t"
+        }
+       },
+       "Sa_dens"
+      ]
+     }
+    },
+    {
+     "lhs": "delt",
+     "rhs": {
+      "op": "-",
+      "args": [
+       "Sa_ptem",
+       "Si_t"
+      ]
+     }
+    },
+    {
+     "lhs": "delq",
+     "rhs": {
+      "op": "-",
+      "args": [
+       "Sa_shum",
+       "ssq"
+      ]
+     }
+    },
+    {
+     "lhs": "thvbot",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "Sa_ptem",
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 1.0,
+          "units": "1"
+         },
+         {
+          "op": "*",
+          "args": [
+           "zvir",
+           "Sa_shum"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "alz",
+     "rhs": {
+      "op": "log",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         "Sa_z",
+         "zref"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "rdn",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "karman",
+       {
+        "op": "log",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           "zref",
+           "zzsice"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "ustar0",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "rdn",
+       "vmag"
+      ]
+     }
+    },
+    {
+     "lhs": "tstar0",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "rdn",
+       "delt"
+      ]
+     }
+    },
+    {
+     "lhs": "qstar0",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "rdn",
+       "delq"
+      ]
+     }
+    },
+    {
+     "lhs": "ustar",
+     "rhs": "Pass2.ustar"
+    },
+    {
+     "lhs": "tstar",
+     "rhs": "Pass2.tstar"
+    },
+    {
+     "lhs": "qstar",
+     "rhs": "Pass2.qstar"
+    },
+    {
+     "lhs": "stable",
+     "rhs": "Pass2.stable"
+    },
+    {
+     "lhs": "rh",
+     "rhs": "Pass2.rh"
+    },
+    {
+     "lhs": "tau",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "Sa_dens",
+       {
+        "op": "^",
+        "args": [
+         "ustar",
+         {
+          "op": "const",
+          "args": [],
+          "value": 2.0,
+          "units": "1"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Faii_taux",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         "tau",
+         "vmag"
+        ]
+       },
+       "Sa_u"
+      ]
+     }
+    },
+    {
+     "lhs": "Faii_tauy",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         "tau",
+         "vmag"
+        ]
+       },
+       "Sa_v"
+      ]
+     }
+    },
+    {
+     "lhs": "cp",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "cpdair",
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 1.0,
+          "units": "1"
+         },
+         {
+          "op": "*",
+          "args": [
+           "cpvir",
+           "ssq"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "ltheat",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "latvap",
+       "latice"
+      ]
+     }
+    },
+    {
+     "lhs": "Faii_sen",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         "cp",
+         "ustar"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "tau",
+         "tstar"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Faii_lat",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         "ltheat",
+         "ustar"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         "tau",
+         "qstar"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Faii_lwup",
+     "rhs": {
+      "op": "-",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "stebol",
+         {
+          "op": "^",
+          "args": [
+           "Si_t",
+           {
+            "op": "const",
+            "args": [],
+            "value": 4.0,
+            "units": "1"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Faii_evap",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "Faii_lat",
+       "ltheat"
+      ]
+     }
+    },
+    {
+     "lhs": "bn",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "karman",
+       "rdn"
+      ]
+     }
+    },
+    {
+     "lhs": "bh",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "karman",
+       "rh"
+      ]
+     }
+    },
+    {
+     "lhs": "ln0",
+     "rhs": {
+      "op": "log",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 1.0,
+          "units": "1"
+         },
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             "ztref",
+             "Sa_z"
+            ]
+           },
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "exp",
+              "args": [
+               "bn"
+              ]
+             },
+             {
+              "op": "const",
+              "args": [],
+              "value": 1.0,
+              "units": "1"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "ln3",
+     "rhs": {
+      "op": "log",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 1.0,
+          "units": "1"
+         },
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "/",
+            "args": [
+             "ztref",
+             "Sa_z"
+            ]
+           },
+           {
+            "op": "-",
+            "args": [
+             {
+              "op": "exp",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 "bn",
+                 "bh"
+                ]
+               }
+              ]
+             },
+             {
+              "op": "const",
+              "args": [],
+              "value": 1.0,
+              "units": "1"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "fac_raw",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             "ln0",
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "/",
+                "args": [
+                 "ztref",
+                 "Sa_z"
+                ]
+               },
+               {
+                "op": "-",
+                "args": [
+                 "bn",
+                 "bh"
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           "bh"
+          ]
+         },
+         "stable"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           {
+            "op": "-",
+            "args": [
+             "ln0",
+             "ln3"
+            ]
+           },
+           "bh"
+          ]
+         },
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.0,
+            "units": "1"
+           },
+           "stable"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "fac",
+     "rhs": {
+      "op": "min",
+      "args": [
+       {
+        "op": "max",
+        "args": [
+         "fac_raw",
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "1"
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Si_tref",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "Si_t",
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           "Sa_tbot",
+           "Si_t"
+          ]
+         },
+         "fac"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Si_qref",
+     "rhs": {
+      "op": "-",
+      "args": [
+       "Sa_shum",
+       {
+        "op": "*",
+        "args": [
+         "delq",
+         "fac"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Fioi_swpen",
+     "rhs": {
+      "op": "max",
+      "args": [
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "W/m^2"
+       },
+       {
+        "op": "*",
+        "args": [
+         "flux_swpf",
+         "Faii_swnet"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Fioi_taux",
+     "rhs": "Faii_taux"
+    },
+    {
+     "lhs": "Fioi_tauy",
+     "rhs": "Faii_tauy"
+    },
+    {
+     "lhs": "Fioi_salt",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "kg/m^2/s"
+     }
+    },
+    {
+     "lhs": "Fioi_bcpho",
+     "rhs": "Faxa_bcph2"
+    },
+    {
+     "lhs": "Fioi_bcphi",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "Faxa_bcph1",
+       "Faxa_bcph3"
+      ]
+     }
+    },
+    {
+     "lhs": "Fioi_flxdst",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         "Faxa_dstdry1",
+         "Faxa_dstwet1"
+        ]
+       },
+       {
+        "op": "+",
+        "args": [
+         "Faxa_dstdry2",
+         "Faxa_dstwet2"
+        ]
+       },
+       {
+        "op": "+",
+        "args": [
+         "Faxa_dstdry3",
+         "Faxa_dstwet3"
+        ]
+       },
+       {
+        "op": "+",
+        "args": [
+         "Faxa_dstdry4",
+         "Faxa_dstwet4"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "ssmi_advance_step3_pet1_n7023_qmin_floor",
+     "description": "Traced dice row (step 3, pet 1, n 7023; lon -165.33, lat -78.59, a Weddell-sector partial-ice cell; dice_ssmi_exports_001.csv): the Qmin melt floor branch of the flux_Qacc water balance. Fioo_q = -10124 W/m2 < Flux_Qmin = -300 (the namelist floor of dice_datamode_ssmi_mod.F90:498), so with iFrac = 0.032 > 0 the branch melth = iFrac*max(Q, Qmin) applies and the renormalization by iFrac (F90:524-527) yields the dumped Fioi_melth = -300 W/m2 and Fioi_meltw = 300/latice kg/m2/s, with water unchanged (0). Pins the full chain: tfreeze (linear_salt), the fabricated Si_t_fab = 265.068 K (southern hemisphere: 260 - 10*cos(cosarg)), the constant blended albedos, Faii_swnet, the Si_t blend, the 2-pass atmice bulk-flux chain and its 2-m tref/qref diagnostics (rel 1e-12: the pass chain is a sequence of transcendentals over the full shr_const constant chain, and the .esm reproduces the shr_const zvir/cpvir exactly, so the pins hold at the dump's double-precision margin, stage1/analysis/check_cdeps_drof_dice.py), and the Fioi_* exports (swpen = max(0, flux_swpf*swnet) with flux_swpf = 0, the stress aliases, the zero salt flux, the aerosol sums). The defaults of this component were set from this very row.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "cosarg": -4.180900360222581,
+      "dt": 3600.0,
+      "first_time": 0.0,
+      "flux_swpf": 0.0,
+      "flux_Qmin": -300.0,
+      "flux_Qacc0": 0.0,
+      "Sa_z": 10.0,
+      "Sa_u": -5.816983281892725,
+      "Sa_v": 0.6312603655571849,
+      "Sa_ptem": 269.64347344897953,
+      "Sa_shum": 0.002209872817602444,
+      "Sa_dens": 1.2900999329386291,
+      "Sa_tbot": 269.64347344897953,
+      "So_s": 34.12309511784035,
+      "Faxa_swvdr": 121.79180747654465,
+      "Faxa_swvdf": 104.39297783703826,
+      "Faxa_swndr": 134.84092970617442,
+      "Faxa_swndf": 73.94502596790211,
+      "Fioo_q": -10124.133282646462,
+      "Faxa_bcph1": 3.675008855402649e-17,
+      "Faxa_bcph2": 1.6638413080648804e-17,
+      "Faxa_bcph3": 6.475049872058216e-16,
+      "Faxa_dstdry1": 1.3052799409317211e-17,
+      "Faxa_dstdry2": 0.0,
+      "Faxa_dstdry3": 5.692984812997026e-16,
+      "Faxa_dstdry4": 0.0,
+      "Faxa_dstwet1": 4.537650076206805e-16,
+      "Faxa_dstwet2": 0.0,
+      "Faxa_dstwet3": 2.4537451186859395e-14,
+      "Faxa_dstwet4": 0.0,
+      "water_prev": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "Si_ifrac",
+       "time": 0.0,
+       "expected": 0.032042025333491445,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t",
+       "time": 0.0,
+       "expected": 271.0942249747494,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t_fab",
+       "time": 0.0,
+       "expected": 265.0681717260335,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_tref",
+       "time": 0.0,
+       "expected": 269.81087016880053,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_qref",
+       "time": 0.0,
+       "expected": 0.003084494053723518,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_avsdr",
+       "time": 0.0,
+       "expected": 0.5858,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_anidr",
+       "time": 0.0,
+       "expected": 0.7743599999999999,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_avsdf",
+       "time": 0.0,
+       "expected": 0.5571999999999999,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_anidf",
+       "time": 0.0,
+       "expected": 0.7714999999999999,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_swnet",
+       "time": 0.0,
+       "expected": 143.99332305559219,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_sen",
+       "time": 0.0,
+       "expected": -20.332179608930918,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lat",
+       "time": 0.0,
+       "expected": -38.997942916652036,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lwup",
+       "time": 0.0,
+       "expected": -306.2415562699615,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_evap",
+       "time": 0.0,
+       "expected": -1.3757343957615281e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_taux",
+       "time": 0.0,
+       "expected": -0.07798239432163405,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_tauy",
+       "time": 0.0,
+       "expected": 0.008462667393206218,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_melth",
+       "time": 0.0,
+       "expected": -300.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_meltw",
+       "time": 0.0,
+       "expected": 0.0008990110878034161,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_swpen",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_taux",
+       "time": 0.0,
+       "expected": -0.07798239432163405,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_tauy",
+       "time": 0.0,
+       "expected": 0.008462667393206218,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_salt",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcpho",
+       "time": 0.0,
+       "expected": 1.6638413080648804e-17,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcphi",
+       "time": 0.0,
+       "expected": 6.842550757598481e-16,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_flxdst",
+       "time": 0.0,
+       "expected": 2.5573567475189094e-14,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "water",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 271.29370362558944,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "ssmi_init_step0_pet1_n7023",
+     "description": "Traced dice row (step 0, pet 1, n 7023; dice_ssmi_exports_001.csv): the InitializeRealize-phase call (first_time = 1). The imports are the init defaults (Sa_z = 10, Sa_u = Sa_v = 5, Sa_ptem = Sa_tbot = 260, Sa_shum = 0.0014, Sa_dens = 1.3, So_s = 0, Faxa_* = 0, Fioo_q = 0 - the mediator has not filled the import state yet, CDEPS_LANE.md Findings), so water_init = flux_Qacc0 = 0 (the strm_ifrac = 0.0319 > 0 branch of dice_datamode_ssmi_mod.F90:438-444), the Fioo_q = 0 balance takes the freeze branch (melth = meltw = 0, water = 0, F90:510-515), tfreeze = 273.15 (linear_salt at So_s = 0 gives max(-0.0544*0, -2) = 0 degC + TKFRZ), and the atmice chain runs on the init-default atmosphere (taux = tauy = 0.0948 N/m2, the Sa_u = Sa_v = 5 case). Faii_swnet = 0 is the all-zero-band sum (pinned at the nonzero rows instead).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "cosarg": -4.183052136012711,
+      "dt": 3600.0,
+      "first_time": 1.0,
+      "flux_swpf": 0.0,
+      "flux_Qmin": -300.0,
+      "flux_Qacc0": 0.0,
+      "Sa_z": 10.0,
+      "Sa_u": 5.0,
+      "Sa_v": 5.0,
+      "Sa_ptem": 260.0,
+      "Sa_shum": 0.0014,
+      "Sa_dens": 1.3,
+      "Sa_tbot": 260.0,
+      "So_s": 0.0,
+      "Faxa_swvdr": 0.0,
+      "Faxa_swvdf": 0.0,
+      "Faxa_swndr": 0.0,
+      "Faxa_swndf": 0.0,
+      "Fioo_q": 0.0,
+      "Faxa_bcph1": 0.0,
+      "Faxa_bcph2": 0.0,
+      "Faxa_bcph3": 0.0,
+      "Faxa_dstdry1": 0.0,
+      "Faxa_dstdry2": 0.0,
+      "Faxa_dstdry3": 0.0,
+      "Faxa_dstdry4": 0.0,
+      "Faxa_dstwet1": 0.0,
+      "Faxa_dstwet2": 0.0,
+      "Faxa_dstwet3": 0.0,
+      "Faxa_dstwet4": 0.0,
+      "water_prev": 0.0,
+      "strm_ifrac": 0.03188175946106474
+     },
+     "assertions": [
+      {
+       "variable": "Si_ifrac",
+       "time": 0.0,
+       "expected": 0.03188175946106474,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t",
+       "time": 0.0,
+       "expected": 272.89174533192534,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t_fab",
+       "time": 0.0,
+       "expected": 265.0496105472152,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_tref",
+       "time": 0.0,
+       "expected": 260.7803148514288,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_qref",
+       "time": 0.0,
+       "expected": 0.0034608401152172617,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_avsdr",
+       "time": 0.0,
+       "expected": 0.5858,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_anidr",
+       "time": 0.0,
+       "expected": 0.7743599999999999,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_avsdf",
+       "time": 0.0,
+       "expected": 0.5571999999999999,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_anidf",
+       "time": 0.0,
+       "expected": 0.7714999999999999,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_sen",
+       "time": 0.0,
+       "expected": -269.3604537636554,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lat",
+       "time": 0.0,
+       "expected": -128.95257544229736,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lwup",
+       "time": 0.0,
+       "expected": -314.44497198095945,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_evap",
+       "time": 0.0,
+       "expected": -4.549073109757553e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_taux",
+       "time": 0.0,
+       "expected": 0.09480351319200865,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_tauy",
+       "time": 0.0,
+       "expected": 0.09480351319200865,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_melth",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_meltw",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_swpen",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_taux",
+       "time": 0.0,
+       "expected": 0.09480351319200865,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_tauy",
+       "time": 0.0,
+       "expected": 0.09480351319200865,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_salt",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcpho",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcphi",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_flxdst",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "water",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 273.15,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "ssmi_advance_step3_pet4_n3_qmid",
+     "description": "Traced dice row (step 3, pet 4, n 3; lon -165.33, lat -74.43, another Weddell-sector partial-ice cell; dice_ssmi_exports_004.csv): the unfloored melt branch of the flux_Qacc balance. Fioo_q = -153.42 W/m2 lies between Flux_Qmin = -300 and 0, so with iFrac = 0.702 > 0 the branch melth = iFrac*max(Q, Qmin) = iFrac*Q applies and the renormalization by iFrac returns the dumped Fioi_melth = Q = -153.42 W/m2 exactly (dice_datamode_ssmi_mod.F90:497-499, 524-527), meltw = 153.42/latice. Also pins the strong-wind atmice chain (Sa_u = -13.83 m/s) at a second cell and the deep-frozen tfreeze = 271.313 K.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "cosarg": -4.180900360222581,
+      "dt": 3600.0,
+      "first_time": 0.0,
+      "flux_swpf": 0.0,
+      "flux_Qmin": -300.0,
+      "flux_Qacc0": 0.0,
+      "Sa_z": 10.0,
+      "Sa_u": -13.834441643909525,
+      "Sa_v": 2.550046544287478,
+      "Sa_ptem": 272.5816849613331,
+      "Sa_shum": 0.003646785648894757,
+      "Sa_dens": 1.2580919835683664,
+      "Sa_tbot": 272.5816849613331,
+      "So_s": 33.76724884605861,
+      "Faxa_swvdr": 80.6399928035922,
+      "Faxa_swvdf": 69.11999383165045,
+      "Faxa_swndr": 89.27999203254849,
+      "Faxa_swndf": 48.9599956307524,
+      "Fioo_q": -153.42487549967277,
+      "Faxa_bcph1": 4.569918741134783e-17,
+      "Faxa_bcph2": 3.770081388314591e-17,
+      "Faxa_bcph3": 1.8424641932971822e-15,
+      "Faxa_dstdry1": 1.7762077847423963e-17,
+      "Faxa_dstdry2": 0.0,
+      "Faxa_dstdry3": 6.780617389316764e-16,
+      "Faxa_dstdry4": 0.0,
+      "Faxa_dstwet1": 1.2937965088017614e-15,
+      "Faxa_dstwet2": 0.0,
+      "Faxa_dstwet3": 6.053951566548269e-14,
+      "Faxa_dstwet4": 0.0,
+      "water_prev": 0.0,
+      "strm_ifrac": 0.7019906602439342
+     },
+     "assertions": [
+      {
+       "variable": "Si_ifrac",
+       "time": 0.0,
+       "expected": 0.7019906602439342,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t",
+       "time": 0.0,
+       "expected": 266.92920725293095,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t_fab",
+       "time": 0.0,
+       "expected": 265.0681717260335,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_tref",
+       "time": 0.0,
+       "expected": 271.4724717562165,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_qref",
+       "time": 0.0,
+       "expected": 0.0026804707995259427,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_swnet",
+       "time": 0.0,
+       "expected": 95.33991469175389,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_sen",
+       "time": 0.0,
+       "expected": 147.34565441583555,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lat",
+       "time": 0.0,
+       "expected": 88.25399408261727,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lwup",
+       "time": 0.0,
+       "expected": -287.85080314365575,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_evap",
+       "time": 0.0,
+       "expected": 3.1133451187997765e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_taux",
+       "time": 0.0,
+       "expected": -0.35826089889476614,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_tauy",
+       "time": 0.0,
+       "expected": 0.06603677912668916,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_melth",
+       "time": 0.0,
+       "expected": -153.42487549967277,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_meltw",
+       "time": 0.0,
+       "expected": 0.00045976888073021504,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_swpen",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_taux",
+       "time": 0.0,
+       "expected": -0.35826089889476614,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_tauy",
+       "time": 0.0,
+       "expected": 0.06603677912668916,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_salt",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcpho",
+       "time": 0.0,
+       "expected": 3.770081388314591e-17,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcphi",
+       "time": 0.0,
+       "expected": 1.88816338070853e-15,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_flxdst",
+       "time": 0.0,
+       "expected": 6.252913599106355e-14,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "water",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 271.3130616627744,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "ssmi_advance_step6_pet5_n13_freeze",
+     "description": "Traced dice row (step 6, pet 5, n 13; lon -38.67, lat -71.92, a partial-ice cell with iFrac = 0.923; dice_ssmi_exports_005.csv): the freeze branch of the flux_Qacc balance. Fioo_q = 94.57 W/m2 > 0 and iFrac > 0, so melth = meltw = 0 and water = 0 (the zero-out branch of dice_datamode_ssmi_mod.F90:510-512). Also pins the stable-boundary-layer atmice chain (Si_t = 265.57 K below the 271.04 K air: hol = 2.14 > 0, the stable branch of the 2-pass iteration - the step's own test pass2_stable_step6_pet5_n13 pins the pass state) and the albedo/aerosol exports at this cell.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "cosarg": -4.1787485844324515,
+      "dt": 3600.0,
+      "first_time": 0.0,
+      "flux_swpf": 0.0,
+      "flux_Qmin": -300.0,
+      "flux_Qacc0": 0.0,
+      "Sa_z": 10.0,
+      "Sa_u": -2.622868080418789,
+      "Sa_v": -2.949628902361275,
+      "Sa_ptem": 271.03783251093313,
+      "Sa_shum": 0.003207145611404041,
+      "Sa_dens": 1.2813538874296069,
+      "Sa_tbot": 271.03783251093313,
+      "So_s": 33.591149031408804,
+      "Faxa_swvdr": 25.3973049344652,
+      "Faxa_swvdf": 21.769118515255883,
+      "Faxa_swndr": 28.118444748872182,
+      "Faxa_swndf": 15.419792281639586,
+      "Fioo_q": 94.5661930637242,
+      "Faxa_bcph1": 9.819560225806845e-17,
+      "Faxa_bcph2": 1.5374299193875886e-16,
+      "Faxa_bcph3": 2.6843352495354826e-15,
+      "Faxa_dstdry1": 2.3604568723982854e-17,
+      "Faxa_dstdry2": 0.0,
+      "Faxa_dstdry3": 7.427489041931226e-16,
+      "Faxa_dstdry4": 0.0,
+      "Faxa_dstwet1": 1.2289737949282342e-15,
+      "Faxa_dstwet2": 0.0,
+      "Faxa_dstwet3": 5.827859815893759e-14,
+      "Faxa_dstwet4": 0.0,
+      "water_prev": 0.0,
+      "strm_ifrac": 0.9226952180092575
+     },
+     "assertions": [
+      {
+       "variable": "Si_ifrac",
+       "time": 0.0,
+       "expected": 0.9226952180092575,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t",
+       "time": 0.0,
+       "expected": 265.5687768064778,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t_fab",
+       "time": 0.0,
+       "expected": 265.08670943852104,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_tref",
+       "time": 0.0,
+       "expected": 268.33841806997725,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_qref",
+       "time": 0.0,
+       "expected": 0.0026849904804778493,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_swnet",
+       "time": 0.0,
+       "expected": 30.026997791900964,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_sen",
+       "time": 0.0,
+       "expected": 10.491480651364984,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lat",
+       "time": 0.0,
+       "expected": 5.571248303913671,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lwup",
+       "time": 0.0,
+       "expected": -282.02727545619035,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_evap",
+       "time": 0.0,
+       "expected": 1.9653749264167887e-06,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_taux",
+       "time": 0.0,
+       "expected": -0.004999579552533092,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_tauy",
+       "time": 0.0,
+       "expected": -0.005622434638592822,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_melth",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_meltw",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_swpen",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_taux",
+       "time": 0.0,
+       "expected": -0.004999579552533092,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_tauy",
+       "time": 0.0,
+       "expected": -0.005622434638592822,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_salt",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcpho",
+       "time": 0.0,
+       "expected": 1.5374299193875886e-16,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcphi",
+       "time": 0.0,
+       "expected": 2.782530851793551e-15,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_flxdst",
+       "time": 0.0,
+       "expected": 6.027392542678294e-14,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "water",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 271.32264149269133,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "ssmi_advance_step3_pet9_n1_melt_noice",
+     "description": "Traced dice row (step 3, pet 9, n 1; lon -286.67, lat -56.79, an ice-free cell; dice_ssmi_exports_009.csv): the melt-with-no-ice branch of the flux_Qacc balance. Fioo_q = -37489 W/m2 < 0 and iFrac = 0, so the Qmeltall = -water*latice/dt = 0 branch applies: melth = max(Q, Qmeltall, Qmin) = max(Q, 0, -300) = 0, meltw = 0, water unchanged (dice_datamode_ssmi_mod.F90:500-505); the iFrac <= 0 recovery does not engage (water = 0) and the min-fraction block zeroes the exports (F90:528-529). Si_t = tfreeze (the iFrac = 0 blend), and the atmice chain runs on the ice-free surface temperature.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "cosarg": -4.180900360222581,
+      "dt": 3600.0,
+      "first_time": 0.0,
+      "flux_swpf": 0.0,
+      "flux_Qmin": -300.0,
+      "flux_Qacc0": 0.0,
+      "Sa_z": 10.0,
+      "Sa_u": 1.7980751753963427,
+      "Sa_v": 5.748919766643647,
+      "Sa_ptem": 274.0048073726059,
+      "Sa_shum": 0.003670660211263147,
+      "Sa_dens": 1.264296098677328,
+      "Sa_tbot": 274.0048073726059,
+      "So_s": 33.81335594503614,
+      "Faxa_swvdr": 81.31374950081963,
+      "Faxa_swvdf": 69.6974995721311,
+      "Faxa_swndr": 90.025936947336,
+      "Faxa_swndf": 49.3690621969262,
+      "Fioo_q": -37488.720908633164,
+      "Faxa_bcph1": 3.1390868200844395e-16,
+      "Faxa_bcph2": 2.979937737921059e-16,
+      "Faxa_bcph3": 1.5753280525633428e-14,
+      "Faxa_dstdry1": 3.4357116760375766e-16,
+      "Faxa_dstdry2": 0.0,
+      "Faxa_dstdry3": 2.654953388461666e-14,
+      "Faxa_dstdry4": 0.0,
+      "Faxa_dstwet1": 4.2201685647828143e-14,
+      "Faxa_dstwet2": 0.0,
+      "Faxa_dstwet3": 2.708763365386024e-12,
+      "Faxa_dstwet4": 0.0,
+      "water_prev": 0.0,
+      "strm_ifrac": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "Si_ifrac",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t",
+       "time": 0.0,
+       "expected": 271.31055343659,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t_fab",
+       "time": 0.0,
+       "expected": 265.0681717260335,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_tref",
+       "time": 0.0,
+       "expected": 273.3379660490537,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_qref",
+       "time": 0.0,
+       "expected": 0.0034017170960794203,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_swnet",
+       "time": 0.0,
+       "expected": 96.13649097857368,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_sen",
+       "time": 0.0,
+       "expected": 25.32394840048376,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lat",
+       "time": 0.0,
+       "expected": 9.453537906865717,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lwup",
+       "time": 0.0,
+       "expected": -307.2202286125028,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_evap",
+       "time": 0.0,
+       "expected": 3.334934175350378e-06,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_taux",
+       "time": 0.0,
+       "expected": 0.016777926914969873,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_tauy",
+       "time": 0.0,
+       "expected": 0.0536434499539273,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_melth",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_meltw",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_swpen",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_taux",
+       "time": 0.0,
+       "expected": 0.016777926914969873,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_tauy",
+       "time": 0.0,
+       "expected": 0.0536434499539273,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_salt",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcpho",
+       "time": 0.0,
+       "expected": 2.979937737921059e-16,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcphi",
+       "time": 0.0,
+       "expected": 1.606718920764187e-14,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_flxdst",
+       "time": 0.0,
+       "expected": 2.777858156086073e-12,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "water",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 271.31055343659,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "ssmi_advance_step11_pet1_n7023_deep",
+     "description": "Traced dice row (step 11, pet 1, n 7023 - the same Weddell-sector cell as the main test, eleven steps into the run; dice_ssmi_exports_001.csv): the deep-step continuation of the Qmin melt floor branch with a different atmosphere (Sa_u = -7.38 m/s, Sa_ptem = 268.99 K). Fioi_melth = -300 stays floored; the pins cover the later-timestep state of the chain, including the aerosol sums at their step-11 values. Together with the step-3 main test this pins two steps and three cells of the traced run (plus the step-0 init row and the pet-4/pet-5/pet-9 cells below).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "cosarg": -4.175162291448901,
+      "dt": 3600.0,
+      "first_time": 0.0,
+      "flux_swpf": 0.0,
+      "flux_Qmin": -300.0,
+      "flux_Qacc0": 0.0,
+      "Sa_z": 10.0,
+      "Sa_u": -7.380380681292677,
+      "Sa_v": 1.8371579617330733,
+      "Sa_ptem": 268.99445072098536,
+      "Sa_shum": 0.002214183062465149,
+      "Sa_dens": 1.2891194360428655,
+      "Sa_tbot": 268.99445072098536,
+      "So_s": 34.11076869374362,
+      "Faxa_swvdr": 39.74853782793662,
+      "Faxa_swvdf": 34.07017528108853,
+      "Faxa_swndr": 44.007309738072685,
+      "Faxa_swndf": 24.133040824104377,
+      "Fioo_q": -13553.254978196028,
+      "Faxa_bcph1": 3.674551914644197e-17,
+      "Faxa_bcph2": 1.661138719900706e-17,
+      "Faxa_bcph3": 6.517136793498561e-16,
+      "Faxa_dstdry1": 1.3058633352566079e-17,
+      "Faxa_dstdry2": 0.0,
+      "Faxa_dstdry3": 5.688638529626527e-16,
+      "Faxa_dstdry4": 0.0,
+      "Faxa_dstwet1": 4.56258656538951e-16,
+      "Faxa_dstwet2": 0.0,
+      "Faxa_dstwet3": 2.450744475481368e-14,
+      "Faxa_dstwet4": 0.0,
+      "water_prev": 0.0,
+      "strm_ifrac": 0.032469400993295996
+     },
+     "assertions": [
+      {
+       "variable": "Si_ifrac",
+       "time": 0.0,
+       "expected": 0.032469400993295996,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t",
+       "time": 0.0,
+       "expected": 271.09381650717563,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_t_fab",
+       "time": 0.0,
+       "expected": 265.11755324552354,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_tref",
+       "time": 0.0,
+       "expected": 269.247218374784,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_qref",
+       "time": 0.0,
+       "expected": 0.0030821139489316304,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_swnet",
+       "time": 0.0,
+       "expected": 46.99432718040393,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_sen",
+       "time": 0.0,
+       "expected": -37.67066241651143,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lat",
+       "time": 0.0,
+       "expected": -49.8310089394429,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_lwup",
+       "time": 0.0,
+       "expected": -306.239710572765,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_evap",
+       "time": 0.0,
+       "expected": -1.7578935668480934e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_taux",
+       "time": 0.0,
+       "expected": -0.12719669864525887,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Faii_tauy",
+       "time": 0.0,
+       "expected": 0.031662381347701773,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_melth",
+       "time": 0.0,
+       "expected": -300.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_meltw",
+       "time": 0.0,
+       "expected": 0.0008990110878034162,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_swpen",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_taux",
+       "time": 0.0,
+       "expected": -0.12719669864525887,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_tauy",
+       "time": 0.0,
+       "expected": 0.031662381347701773,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_salt",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcpho",
+       "time": 0.0,
+       "expected": 1.661138719900706e-17,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_bcphi",
+       "time": 0.0,
+       "expected": 6.884591984962981e-16,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_flxdst",
+       "time": 0.0,
+       "expected": 2.5545625897667847e-14,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "water",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "tfreeze",
+       "time": 0.0,
+       "expected": 271.2943741830603,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "ssmi_synthetic_freeze_noice_accumulate",
+     "description": "Synthetic (not a dump row): the Q>0 & iFrac = 0 freeze branch of the flux_Qacc balance (dice_datamode_ssmi_mod.F90:510-515). With strm_ifrac = 0 (no stream ice) and Fioo_q = +100 W/m2 the accumulated water grows as water += dt*Q/latice = 3600*100/333700 kg/m2, the water recovery (F90:519-523) gives iFrac = min(1, water/1000) = 0.00108, and the min-fraction clamp (F90:521) lifts the export to Si_ifrac = max(0.01, .) = 0.01. melth = meltw = 0 (the freeze branch zeroes them, F90:511-512), so the renormalization of F90:524-527 divides zero by the clamped fraction. Pins the no-ice freeze branch that no traced row engages.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "Fioo_q": 100.0,
+      "strm_ifrac": 0.0,
+      "water_prev": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "water",
+       "time": 0.0,
+       "expected": 1.0788133053640996,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_ifrac_rec",
+       "time": 0.0,
+       "expected": 0.0010788133053640995,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_ifrac",
+       "time": 0.0,
+       "expected": 0.01,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_melth",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_meltw",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "ssmi_synthetic_melt_water_drawdown",
+     "description": "Synthetic (not a dump row): the Q<0 & iFrac = 0 melt branch with accumulated water (dice_datamode_ssmi_mod.F90:500-507) and the clamped renormalization (F90:524-527). With water_prev = 5 kg/m2, strm_ifrac = 0 and Fioo_q = -100 W/m2 the melt-all floor Qmeltall = -water*latice/dt = -463.47 W/m2 exceeds the flux, so melth = max(Q, Qmeltall, Qmin) = -100 W/m2 (the flux itself wins), meltw = 100/latice, and the water draws down to 5 - 360000/333700 kg/m2. The recovered iFrac = 0.00392 is below the 0.01 min fraction, so the clamp (F90:521) engages and the exports divide by the clamped value: Fioi_melth = -100/0.01 = -10 kW/m2 and Fioi_meltw = 100/latice/0.01 kg/m2/s. This pins the clamped-division behavior that no traced row exercises (all traced iFrac > 0.01).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "Fioo_q": -100.0,
+      "strm_ifrac": 0.0,
+      "water_prev": 5.0
+     },
+     "assertions": [
+      {
+       "variable": "Qmeltall",
+       "time": 0.0,
+       "expected": -463.47222222222223,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "melth_raw",
+       "time": 0.0,
+       "expected": -100.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "water",
+       "time": 0.0,
+       "expected": 3.9211866946359004,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_ifrac_rec",
+       "time": 0.0,
+       "expected": 0.0039211866946359,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Si_ifrac",
+       "time": 0.0,
+       "expected": 0.01,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_melth",
+       "time": 0.0,
+       "expected": -10000.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_meltw",
+       "time": 0.0,
+       "expected": 0.029967036260113877,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "ssmi_synthetic_swpen_half",
+     "description": "Synthetic (not a dump row): the nonzero-penetration branch of the shortwave export Fioi_swpen = max(0, flux_swpf*Faii_swnet) (dice_datamode_ssmi_mod.F90:563). The traced run has flux_swpf = 0 (pinned by every traced test as Fioi_swpen = 0); this test reruns the main traced row (step 3, pet 1, n 7023) with flux_swpf = 0.5, so Fioi_swpen = 0.5*Faii_swnet = 0.5*143.993... = 71.9967 W/m2, pinning the branch at the same Faii_swnet the main test pins.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "cosarg": -4.180900360222581,
+      "dt": 3600.0,
+      "first_time": 0.0,
+      "flux_swpf": 0.5,
+      "flux_Qmin": -300.0,
+      "flux_Qacc0": 0.0,
+      "Sa_z": 10.0,
+      "Sa_u": -5.816983281892725,
+      "Sa_v": 0.6312603655571849,
+      "Sa_ptem": 269.64347344897953,
+      "Sa_shum": 0.002209872817602444,
+      "Sa_dens": 1.2900999329386291,
+      "Sa_tbot": 269.64347344897953,
+      "So_s": 34.12309511784035,
+      "Faxa_swvdr": 121.79180747654465,
+      "Faxa_swvdf": 104.39297783703826,
+      "Faxa_swndr": 134.84092970617442,
+      "Faxa_swndf": 73.94502596790211,
+      "Fioo_q": -10124.133282646462,
+      "Faxa_bcph1": 3.675008855402649e-17,
+      "Faxa_bcph2": 1.6638413080648804e-17,
+      "Faxa_bcph3": 6.475049872058216e-16,
+      "Faxa_dstdry1": 1.3052799409317211e-17,
+      "Faxa_dstdry2": 0.0,
+      "Faxa_dstdry3": 5.692984812997026e-16,
+      "Faxa_dstdry4": 0.0,
+      "Faxa_dstwet1": 4.537650076206805e-16,
+      "Faxa_dstwet2": 0.0,
+      "Faxa_dstwet3": 2.4537451186859395e-14,
+      "Faxa_dstwet4": 0.0,
+      "water_prev": 0.0,
+      "strm_ifrac": 0.032042025333491445
+     },
+     "assertions": [
+      {
+       "variable": "Faii_swnet",
+       "time": 0.0,
+       "expected": 143.99332305559219,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Fioi_swpen",
+       "time": 0.0,
+       "expected": 71.99666152779609,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "Pass1": {
+   "ref": "./cdeps_dice_atmice_step.esm"
+  },
+  "Pass2": {
+   "ref": "./cdeps_dice_atmice_step.esm"
+  }
+ },
+ "coupling": [
+  {
+   "type": "variable_map",
+   "from": "Dice.vmag",
+   "to": "Pass1.vmag",
+   "transform": "param_to_var",
+   "description": "the wind magnitude max(umin, |u,v|) into the 1st atmice stability pass (dice_flux_atmice_mod.F90:159-177)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.delt",
+   "to": "Pass1.delt",
+   "transform": "param_to_var",
+   "description": "the potential-temperature difference thbot - ts into the 1st atmice stability pass (dice_flux_atmice_mod.F90:159-177)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.delq",
+   "to": "Pass1.delq",
+   "transform": "param_to_var",
+   "description": "the humidity difference qbot - ssq into the 1st atmice stability pass (dice_flux_atmice_mod.F90:159-177)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.thvbot",
+   "to": "Pass1.thvbot",
+   "transform": "param_to_var",
+   "description": "the virtual potential temperature into the 1st atmice stability pass (dice_flux_atmice_mod.F90:159-177)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.Sa_shum",
+   "to": "Pass1.qbot",
+   "transform": "param_to_var",
+   "description": "the lowest-level specific humidity qbot into the 1st atmice stability pass (dice_flux_atmice_mod.F90:159-177)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.Sa_z",
+   "to": "Pass1.zbot",
+   "transform": "param_to_var",
+   "description": "the lowest-level height zbot into the 1st atmice stability pass (dice_flux_atmice_mod.F90:159-177)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.alz",
+   "to": "Pass1.alz",
+   "transform": "param_to_var",
+   "description": "ln(zbot/zref) into the 1st atmice stability pass (dice_flux_atmice_mod.F90:159-177)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.rdn",
+   "to": "Pass1.rdn",
+   "transform": "param_to_var",
+   "description": "the neutral exchange coefficient into the 1st atmice stability pass (dice_flux_atmice_mod.F90:150-152,159-177)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.ustar0",
+   "to": "Pass1.ustar_prev",
+   "transform": "param_to_var",
+   "description": "the neutral friction-velocity seed of the 1st atmice stability pass (dice_flux_atmice_mod.F90:155)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.tstar0",
+   "to": "Pass1.tstar_prev",
+   "transform": "param_to_var",
+   "description": "the neutral temperature-scale seed of the 1st atmice stability pass (dice_flux_atmice_mod.F90:156)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.qstar0",
+   "to": "Pass1.qstar_prev",
+   "transform": "param_to_var",
+   "description": "the neutral humidity-scale seed of the 1st atmice stability pass (dice_flux_atmice_mod.F90:157)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.vmag",
+   "to": "Pass2.vmag",
+   "transform": "param_to_var",
+   "description": "the wind magnitude max(umin, |u,v|) into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.delt",
+   "to": "Pass2.delt",
+   "transform": "param_to_var",
+   "description": "the potential-temperature difference thbot - ts into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.delq",
+   "to": "Pass2.delq",
+   "transform": "param_to_var",
+   "description": "the humidity difference qbot - ssq into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.thvbot",
+   "to": "Pass2.thvbot",
+   "transform": "param_to_var",
+   "description": "the virtual potential temperature into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.Sa_shum",
+   "to": "Pass2.qbot",
+   "transform": "param_to_var",
+   "description": "the lowest-level specific humidity qbot into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.Sa_z",
+   "to": "Pass2.zbot",
+   "transform": "param_to_var",
+   "description": "the lowest-level height zbot into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.alz",
+   "to": "Pass2.alz",
+   "transform": "param_to_var",
+   "description": "ln(zbot/zref) into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Dice.rdn",
+   "to": "Pass2.rdn",
+   "transform": "param_to_var",
+   "description": "the neutral exchange coefficient into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:150-152,183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Pass1.ustar",
+   "to": "Pass2.ustar_prev",
+   "transform": "param_to_var",
+   "description": "the 1st pass's friction velocity into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Pass1.tstar",
+   "to": "Pass2.tstar_prev",
+   "transform": "param_to_var",
+   "description": "the 1st pass's temperature scale into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  },
+  {
+   "type": "variable_map",
+   "from": "Pass1.qstar",
+   "to": "Pass2.qstar_prev",
+   "transform": "param_to_var",
+   "description": "the 1st pass's humidity scale into the 2nd (final) atmice stability pass (dice_flux_atmice_mod.F90:183-201)"
+  }
+ ]
+}

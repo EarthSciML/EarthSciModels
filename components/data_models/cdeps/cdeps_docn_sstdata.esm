@@ -1,0 +1,741 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cdeps_docn_sstdata",
+  "description": "Stage-2 implementation of the F2000climo prescribed-ocean surface (milestone M8 DOCN part): the DOCN sstdata datamode (cdeps1.0.112, fork stage1/EqESM-cesm-cdeps branch instrument/cdeps-dumps) and the CICE%PRES prescribed-ice fraction that reads the same dataset. Four models: (1) Streams - the linear stream time-interpolation law of shr_strdata_advance (streams/dshr_strdata_mod.F90:1429-1460) via the shared stream_interp template of ./cdeps_templates.esm applied by reference, with the interpolation factors computed in-model from the model time and the stream record times (flb = (tub - t)/(tub - tlb), fub = 1 - flb: the shr_tInterp_getFactors linear law, streams/dshr_tinterp_mod.F90:110-124, the same law the DATM lane pins with dumped factors - the docn dump does not trace the streams layer, so the factors are derived here, and the model time plus the file's 12 monthly climatology records (time axis days since 0000-01-01, noleap) reproduce the dumped post-interpolation strm_So_t bit-exactly); (2) Sstdata - the docn sstdata datamode (docn/docn_datamode_sstdata_mod.F90:135-141): So_t = strm_t + TkFrz on every cell (the SST stream is assumed in degC), with So_s = OCN_REF_SAL = 34.7, So_u = So_v = 0 fixed by init_pointers (F90:105-110), no mask logic; (3) IcePrescribed - the ice-fraction clamp of the CICE6 nuopc/cmeps prescribed-ice driver (components/cice/src/cicecore/drivers/nuopc/cmeps/ice_prescribed_mod.F90:353-360) on the same file's diddled ice_cov variable, whose values leave [0,1] (the clamp is live); and (4) SstFiles - the netcdf reader path into the HadOIBl blended SST + pseudo sea-ice climatology sst_HadOIBl_bc_1.9x2.5_clim_c061031.nc, the docn stream file of Buildconf/docnconf/docn.streams.xml (datavar SST_cpl -> So_t, tintalgo linear, bilinear map, taxmode cycle) and the ice_prescribed_nml stream_datafiles of Buildconf/ciceconf/ice_in (stream_varname ice_cov) of the F2000climo_f19_cdeps_inst case: 144x96 fv1.9x2.5 grid, 12 monthly records. The map is the identity at the traced points (the fv1.9x2.5 mesh element centers coincide with the file grid points), so the file records are exactly the interpolation bounds. Tests are pinned to the stage-1 dump rows (stage1/dumps/cdeps/docn_sstdata_streams_<pet>.csv and docn_sstdata_exports_<pet>.csv, rel 1e-12) and to the netcdf file (reader path, exact f64 widenings of the file's f32 values, the GSWP3Files/DrofFiles pattern). Coverage gaps (not traced): the streams layer (LB/UB/factor columns) - the interpolation factors are derived from the model time and the file time axis and verified bit-exact against the dumped strm_So_t; the CICE prescribed-ice path has no instrumentation dump, so the IcePrescribed pins are file-derived and synthetic; the sstdata datamode's land-cell branch (the trace filters to ocean points) and the ice_prescribed_phys thickness/temperature/flux prescription (the CICE lane's scope).",
+  "tags": [
+   "eqesm:stage2",
+   "data_models",
+   "cdeps",
+   "docn"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "DOCN sstdata datamode of the CDEPS data-ocean component, ESCOMP/CDEPS cdeps1.0.112, docn/docn_datamode_sstdata_mod.F90:105-141 (the source of the pinned laws); CICE6 prescribed-ice driver, CICE-Consortium/CICE (components/cice of the fork), src/cicecore/drivers/nuopc/cmeps/ice_prescribed_mod.F90:353-360 and ice_constants.F90:89 (the ice-fraction clamp); stream configuration of the F2000climo_f19_cdeps_inst case (Buildconf/docnconf/docn.streams.xml: stream prescribed, tintalgo linear, taxmode cycle, datavar SST_cpl -> So_t; Buildconf/ciceconf/ice_in: ice_prescribed_nml stream_varname ice_cov, both reading sst_HadOIBl_bc_1.9x2.5_clim_c061031.nc on the NCAR CESM inputdata server); the HadOIBl blended SST and sea-ice climatology (Hurrell et al. 2008, the BCS SST/ice dataset of the CAM prescribed-ocean runs)."
+   },
+   {
+    "citation": "CDEPS (Community Data Models for Earth Prediction Systems), ESCOMP/CDEPS (the data-model sources of the instrumented CESM3 fork) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CDEPS"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ],
+  "license": "MIT"
+ },
+ "metaparameters": {
+  "N_REC": {
+   "type": "integer",
+   "default": 0,
+   "description": "Number of time records the netcdf reader delivers for the HadOIBl source (bound by the source's extent at test time; 0 so the document validates standalone). The sst_HadOIBl_bc_1.9x2.5_clim_c061031.nc file carries 12 monthly climatology records."
+  }
+ },
+ "index_sets": {
+  "record": {
+   "kind": "interval",
+   "size": "N_REC"
+  }
+ },
+ "data_sources": {
+  "HadOIBl_sst_ice": {
+   "kind": "grid",
+   "source": {
+    "url_template": "https://svn-ccsm-inputdata.cgd.ucar.edu/trunk/inputdata/atm/cam/sst/sst_HadOIBl_bc_1.9x2.5_clim_c061031.nc"
+   },
+   "reference": {
+    "citation": "Hurrell, J. W., Hack, J. J., Shea, D., Caron, J. M., and Rosinski, J. (2008). A New Sea Surface Temperature and Sea Ice Boundary Dataset for the Community Atmosphere Model. J. Climate, 21, 5145-5153. The blended HadISST1/OLv2 monthly climatology with the BCS 'diddled' pseudo-SST and pseudo-ice fields (SST_cpl, ice_cov), as archived on the NCAR CESM inputdata server (atm/cam/sst/).",
+    "doi": "10.1175/2008JCLI2292.1",
+    "url": "https://svn-ccsm-inputdata.cgd.ucar.edu/trunk/inputdata/atm/cam/sst/"
+   },
+   "select": {
+    "axes": [
+     "all",
+     {
+      "fixed": 6
+     },
+     {
+      "fixed": 71
+     }
+    ]
+   },
+   "extent": {
+    "metaparameter": "N_REC"
+   },
+   "metadata": {
+    "esio_format": "netcdf",
+    "tags": [
+     "hadolbl",
+     "docn",
+     "sstdata",
+     "prescribed",
+     "sst",
+     "sea-ice",
+     "climatology",
+     "f19"
+    ],
+    "description": "HadOIBl blended SST and sea-ice monthly climatology sst_HadOIBl_bc_1.9x2.5_clim_c061031.nc: SST_cpl [degC] (the DOCN sstdata stream, datavar SST_cpl -> So_t) and ice_cov [-] (the CICE%PRES prescribed-ice stream, ice_prescribed_nml stream_varname) plus their prediddle counterparts, 12 records of the climatological year (time axis days since 0000-01-01 00:00, noleap: 15.5, 45, ..., 349.5), on the 144x96 fv1.9x2.5 grid (lat -90..90, lon 0..357.5), netcdf3 classic float32. The diddled fields leave the physical ranges (ice_cov min -0.5000450611114502, max 1.1105499267578125 over all records), which is why the ice-fraction clamp is live. The fixed-cell select (lat index 6 = -78.6316 deg, lon index 71 = 177.5 deg, the Weddell cell traced by the docn_sstdata dumps pet 5 n 71) delivers all 12 records at that cell."
+   }
+  }
+ },
+ "models": {
+  "Streams": {
+   "expression_template_imports": [
+    {
+     "ref": "./cdeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "t_model": {
+     "type": "parameter",
+     "units": "s",
+     "default": 0.0,
+     "description": "model time in the stream cycle frame: seconds since the climatological year's origin (the noleap model calendar's 0001-01-01 00:00 maps to the cycle origin, and the traced F2000climo steps advance 1800 s, so step k sits at t_model = 1800 k s). The Fortran computes the interpolation factors from ESMF times in seconds (shr_tInterp_getFactors, dshr_tinterp_mod.F90:36-124); the dump rows' ymd/tod columns give these times, [s]"
+    },
+    "tlb": {
+     "type": "parameter",
+     "units": "s",
+     "default": -1339200.0,
+     "description": "time of the lower stream record in the same frame: the file's record 12 (Dec 15.5 = day 349.5 of the climatological year) pulled back one cycle year (349.5 - 365 = -15.5 days = -1339200 s; the linear tintalgo wraps the cycle at Jan 1), [s]"
+    },
+    "tub": {
+     "type": "parameter",
+     "units": "s",
+     "default": 1339200.0,
+     "description": "time of the upper stream record in the same frame: the file's record 1 (Jan 15.5 = day 15.5 = 1339200 s), [s]"
+    },
+    "lb": {
+     "type": "parameter",
+     "units": "1",
+     "default": -1.4854905605316162,
+     "description": "stream value at the lower time bound on the model grid after the spatial map (fldbun_data(LB)): the file's SST_cpl record 12 at the traced cell (the fv1.9x2.5 mesh element centers coincide with the file grid points, so the bilinear map is the identity at the traced points; exact f64 widening of the file's f32 value). The field's physical unit is degC - the law is unit-agnostic, so the model spells the stream fields dimensionless like the datm/drof Streams models, and the degC unit is carried by the datamode layer, [field units]"
+    },
+    "ub": {
+     "type": "parameter",
+     "units": "1",
+     "default": -1.523593544960022,
+     "description": "stream value at the upper time bound (fldbun_data(UB)): the file's SST_cpl record 1 at the traced cell, exact f64 widening of the file's f32 value, [field units]"
+    },
+    "day": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0,
+     "description": "day flag of the shared stream_interp template: 1 (the SST stream is linear-interpolated, not coszen, so the coszen night branch never applies)"
+    },
+    "flb": {
+     "type": "unknown",
+     "units": "1",
+     "description": "time-interpolation factor on lb: the linear algo of shr_tInterp_getFactors (dshr_tinterp_mod.F90:110-124), flb = (tub - t_model)/(tub - tlb), the fraction of the LB-UB interval elapsed at the model time (flb + fub = 1)"
+    },
+    "fub": {
+     "type": "unknown",
+     "units": "1",
+     "description": "time-interpolation factor on ub: fub = 1 - flb"
+    },
+    "value": {
+     "type": "unknown",
+     "units": "1",
+     "description": "the interpolated stream value written into fldbun_model and consumed by the datamode (the dump's strm_So_t at the traced points), value = flb*lb + fub*ub, [field units]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "flb",
+     "rhs": {
+      "op": "/",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         "tub",
+         "t_model"
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         "tub",
+         "tlb"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "fub",
+     "rhs": {
+      "op": "-",
+      "args": [
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       },
+       "flb"
+      ]
+     }
+    },
+    {
+     "lhs": "value",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stream_interp",
+      "bindings": {
+       "lb": "lb",
+       "ub": "ub",
+       "flb": "flb",
+       "fub": "fub",
+       "day": "day"
+      }
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "traced_step0_pet5_n71",
+     "description": "Traced interpolation row (docn_sstdata_streams_005.csv step 0, pet 5, local cell n 71; lon 177.5, lat -78.6316, the Weddell cell whose ice cover is the IcePrescribed passthrough pin): the model time 0001-01-01 00:00 (ymd 10101, tod 0) sits exactly halfway between the cycle-wrapped record 12 (Dec 15.5 of the previous year) and record 1 (Jan 15.5), so flb = fub = 0.5 and value = (lb + ub)/2 = -1.504542052745819 degC = the dumped strm_So_t bit-exactly (rel 0.0; the lb/ub are the file's SST_cpl records 12/1 at the cell, the exact f64 widenings of the file's f32 values, and the factors are derived from the model time - not dump columns; the DATM lane pins the same factor law with dumped factors). The bilinear map is the identity at this point (mesh element center = file grid point), so the file records are exactly the interpolation bounds.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "t_model": 0.0,
+      "tlb": -1339200.0,
+      "tub": 1339200.0,
+      "lb": -1.4854905605316162,
+      "ub": -1.523593544960022
+     },
+     "assertions": [
+      {
+       "variable": "flb",
+       "time": 0.0,
+       "expected": 0.5,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "fub",
+       "time": 0.0,
+       "expected": 0.5,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "value",
+       "time": 0.0,
+       "expected": -1.504542052745819,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "traced_step11_pet5_n71",
+     "description": "The same cell five and a half model hours later (step 11 = the last traced advance call, tod 19800 s, t_model = 19800 s): flb = (1339200 - 19800)/2678400 = 0.49260752688172044 and value = flb*lb + fub*ub = -1.5048237280339323 degC = the dumped strm_So_t bit-exactly. This is the fail-ability probe of the factor law: a swapped-numerator flb = (t - tlb)/(tub - tlb) = 0.5073924731182795 would shift value by ~5.6e-4 degC and fail.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "t_model": 19800.0,
+      "tlb": -1339200.0,
+      "tub": 1339200.0,
+      "lb": -1.4854905605316162,
+      "ub": -1.523593544960022
+     },
+     "assertions": [
+      {
+       "variable": "flb",
+       "time": 0.0,
+       "expected": 0.49260752688172044,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "value",
+       "time": 0.0,
+       "expected": -1.5048237280339323,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "traced_step0_pet40_n10",
+     "description": "A tropical coastal cell (docn_sstdata_streams_040.csv step 0, pet 40, n 10; lon 42.5, lat 0.947, omask 0.1128): with flb = fub = 0.5 the interpolation of the file's record 12 value 27.11580467224121 degC and record 1 value 26.35738182067871 degC gives value = 26.73659324645996 degC = the dumped strm_So_t, pinning the file records at a warm, ice-free cell.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "t_model": 0.0,
+      "tlb": -1339200.0,
+      "tub": 1339200.0,
+      "lb": 27.11580467224121,
+      "ub": 26.35738182067871
+     },
+     "assertions": [
+      {
+       "variable": "value",
+       "time": 0.0,
+       "expected": 26.73659324645996,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "traced_step11_pet73_n1_frozen",
+     "description": "An Arctic ice-covered cell (docn_sstdata_streams_073.csv step 11, pet 73, n 1; lon 230, lat 74.84): the HadOIBl climatology pins the SST at exactly -1.8 degC (f32) in both bounding records (lb = ub = -1.7999999523162842, the f64 widening), so the interpolation returns the file value regardless of the factors - value = -1.7999999523162842 degC = the dumped strm_So_t, pinning the file records at a frozen cell.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "t_model": 19800.0,
+      "tlb": -1339200.0,
+      "tub": 1339200.0,
+      "lb": -1.7999999523162842,
+      "ub": -1.7999999523162842
+     },
+     "assertions": [
+      {
+       "variable": "value",
+       "time": 0.0,
+       "expected": -1.7999999523162842,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "Sstdata": {
+   "expression_template_imports": [
+    {
+     "ref": "./cdeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "strm_t": {
+     "type": "parameter",
+     "units": "degC",
+     "default": -1.504542052745819,
+     "description": "prescribed-SST stream value at the traced point after the time interpolation of shr_strdata_advance (the linear tintalgo of the prescribed stream; the interpolation law is the Streams model of this file, and the docn dump carries the post-interpolation value), [degC]"
+    },
+    "So_t": {
+     "type": "unknown",
+     "units": "K",
+     "description": "ocean temperature export So_t = strm_t + TkFrz (the only sstdata datamode law, docn_datamode_sstdata_advance, docn_datamode_sstdata_mod.F90:135-141; applied on every cell, no mask logic - the SST stream is assumed in degC), [K]"
+    },
+    "So_s": {
+     "type": "unknown",
+     "units": "ppt",
+     "description": "ocean salinity export, fixed at the ocean reference salinity OCN_REF_SAL = 34.7 by init_pointers (docn_datamode_sstdata_mod.F90:110; psu in the Fortran, spelled ppt - numerically identical, PSS-78), [ppt]"
+    },
+    "So_u": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "zonal surface-current export, fixed at 0 by init_pointers (F90:108), [m/s]"
+    },
+    "So_v": {
+     "type": "unknown",
+     "units": "m/s",
+     "description": "meridional surface-current export, fixed at 0 by init_pointers (F90:109), [m/s]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "So_t",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "strm_t",
+       {
+        "op": "apply_expression_template",
+        "args": [],
+        "name": "tkfrz",
+        "bindings": {}
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "So_s",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 34.7,
+      "units": "ppt"
+     }
+    },
+    {
+     "lhs": "So_u",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "m/s"
+     }
+    },
+    {
+     "lhs": "So_v",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "m/s"
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "traced_step0_pet5_n71",
+     "description": "Traced sstdata row (docn_sstdata_exports_005.csv step 0, pet 5, local cell n 71; lon 177.5, lat -78.6316, a fractional-mask Weddell cell, omask 0.0226): the datamode law So_t = strm_t + TkFrz holds identically on fractional-mask cells (the sstdata datamode has no mask logic), strm_t = -1.504542052745819 degC (the Streams step-0 pin of this file) -> So_t = 271.64545794725416 K, with So_s = 34.7 and So_u = So_v = 0 (init_pointers).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_t": -1.504542052745819
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 0.0,
+       "expected": 271.64545794725416,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_s",
+       "time": 0.0,
+       "expected": 34.7,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "So_u",
+       "time": 0.0,
+       "expected": 0.0
+      },
+      {
+       "variable": "So_v",
+       "time": 0.0,
+       "expected": 0.0
+      }
+     ]
+    },
+    {
+     "id": "traced_step11_pet5_n71",
+     "description": "The same cell at the last traced advance (step 11, tod 19800): the prescribed SST has drifted by the climatology's linear time interpolation (strm_t = -1.5048237280339323 degC, the Streams step-11 pin) and So_t = 271.64517627196602 K follows to the last digit.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_t": -1.5048237280339323
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 0.0,
+       "expected": 271.645176271966,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "traced_step11_pet40_n10",
+     "description": "The tropical coastal cell (docn_sstdata_exports_040.csv step 11, pet 40, n 10; lon 42.5, lat 0.947, omask 0.1128): the warm-climatology SST strm_t = 26.730986625917495 degC converts to So_t = 299.88098662591744 K (a swapped TkFrz sign would fail).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_t": 26.730986625917495
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 0.0,
+       "expected": 299.88098662591744,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "traced_step0_pet73_n1_frozen",
+     "description": "An ice-covered cell of the climatology (docn_sstdata_exports_073.csv step 0, pet 73, n 1; lon 230, lat 74.84, the Arctic): the HadOIBl SST is pinned at -1.8 degC where the climatology is sea-ice covered, and the datamode passes it through with the TkFrz conversion (strm_t = -1.7999999523162842 degC -> So_t = 271.3500000476837 K) - no freezing logic exists in the sstdata datamode.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_t": -1.7999999523162842
+     },
+     "assertions": [
+      {
+       "variable": "So_t",
+       "time": 0.0,
+       "expected": 271.3500000476837,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "IcePrescribed": {
+   "expression_template_imports": [
+    {
+     "ref": "./cdeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "ice_cov": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.8592175245285034,
+     "description": "the diddled sea-ice concentration of the HadOIBl file (ice_cov variable, the ice_prescribed_nml stream_varname of Buildconf/ciceconf/ice_in) at the traced Weddell cell (lat index 6, lon index 71) record 1, the exact f64 widening of the file's f32 value. The diddled field leaves [0,1] (record 7 cell lat 54/lon 135: -0.5000450611114502; record 12 cell lat 71.05/lon 185: 1.1105499267578125), which is why the clamp is live, [-]"
+    },
+    "land": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "land-cell flag = 1 - tmask of the CICE grid (the ice_fraction is zeroed on land cells by ice_prescribed_phys, ice_prescribed_mod.F90:357-359); 0 at every traced ocean cell"
+    },
+    "aice": {
+     "type": "unknown",
+     "units": "1",
+     "description": "the prescribed ice-concentration export: the clamped ice_cov of ice_prescribed_phys (ice_prescribed_mod.F90:353-360) - the ice fraction the CICE%PRES cap sends to the mediator, [-]. The rest of ice_prescribed_phys (the hemispheric ice thickness/temperature prescription and the air-ice fluxes) is the CICE lane's scope, not traced here."
+    }
+   },
+   "equations": [
+    {
+     "lhs": "aice",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "ice_frac_clamp",
+      "bindings": {
+       "ice_cov": "ice_cov",
+       "land": "land"
+      }
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "passthrough_reader_cell",
+     "description": "The clamp's passthrough branch (eps04 <= ice_cov <= 1): ice_cov = 0.8592175245285034, the file's record-1 value at the traced Weddell cell (lat index 6, lon index 71 - the SstFiles reader cell and the docn Streams pet-5-n-71 cell), a partial-ice cell -> aice = ice_cov unchanged. The input is a file value (derived, not a dump column - the CICE prescribed path has no instrumentation dump).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "ice_cov": 0.8592175245285034,
+      "land": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "aice",
+       "time": 0.0,
+       "expected": 0.8592175245285034,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "clamp_upper_file_max",
+     "description": "The clamp's upper branch (ice_cov > 1 -> 1): ice_cov = 1.1105499267578125, the file's maximum over all records (record 12, cell lat 71.05/lon 185) - the diddled field's overshoot is a real file value, not an invented input -> aice = 1. A plain clamp with a 0.99 upper bound instead of 1 would fail.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "ice_cov": 1.1105499267578125,
+      "land": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "aice",
+       "time": 0.0,
+       "expected": 1.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "clamp_lower_file_min",
+     "description": "The clamp's lower branch (ice_cov < eps04 -> 0): ice_cov = -0.5000450611114502, the file's minimum over all records (record 7, cell lat 54/lon 135) - the diddled field goes negative -> aice = 0. The negative input also proves the clamp is not a plain max(0, .) with a 1e-4 floor.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "ice_cov": -0.5000450611114502,
+      "land": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "aice",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "clamp_eps04_boundary",
+     "description": "The eps04 boundary of the lower branch: ice_cov = 5e-5 < eps04 = 1e-4 (the Fortran's .lt. test, ice_prescribed_mod.F90:355) -> aice = 0, while ice_cov = 1e-4 exactly is NOT below eps04 and passes through unchanged -> aice = 1e-4 (the branch that lets the ice-placement test at >= eps04 agree, F90:374). Both boundary inputs are synthetic (no dumped or read cell sits at the threshold).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "ice_cov": 5e-05,
+      "land": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "aice",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "land_cell_zero",
+     "description": "The land-cell branch (tmask false, F90:357-359): ice_cov = 0.5 (a mid-range value that would pass the clamp on an ocean cell) with land = 1 -> aice = 0. Synthetic: the trace filters to ocean points and the reader cell is an ocean cell.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "ice_cov": 0.5,
+      "land": 1.0
+     },
+     "assertions": [
+      {
+       "variable": "aice",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "SstFiles": {
+   "variables": {
+    "sst": {
+     "type": "parameter",
+     "units": "degC",
+     "shape": [
+      "record"
+     ],
+     "update": {
+      "kind": "data",
+      "source": "HadOIBl_sst_ice",
+      "from": {
+       "file_variable": "SST_cpl"
+      }
+     },
+     "description": "HadOIBl blended climatological SST_cpl [degC] at the fixed cell (lat index 6 = -78.6316 deg, lon index 71 = 177.5 deg, the Weddell cell traced by the docn_sstdata dumps pet 5 n 71), all 12 monthly records of the climatological year, exact f64 widenings of the file's f32 values. Records 12 and 1 at this cell are exactly the lb/ub of the Streams tests."
+    },
+    "ice_cov": {
+     "type": "parameter",
+     "units": "1",
+     "shape": [
+      "record"
+     ],
+     "update": {
+      "kind": "data",
+      "source": "HadOIBl_sst_ice",
+      "from": {
+       "file_variable": "ice_cov"
+      }
+     },
+     "description": "the diddled sea-ice concentration ice_cov [-] of the same file at the same cell, all 12 records, exact f64 widenings of the file's f32 values; the CICE%PRES prescribed-ice stream variable (ice_prescribed_nml stream_varname). Values outside [0,1] exist in the diddled field - the ice_frac_clamp law is live."
+    }
+   },
+   "equations": [],
+   "tests": [
+    {
+     "id": "netcdf_records",
+     "description": "Reader path (derived from the netcdf file, not a dump column): the sst_HadOIBl_bc_1.9x2.5_clim_c061031.nc SST_cpl and ice_cov at the fixed cell (lat index 6 = -78.6316 deg, lon index 71 = 177.5 deg), record 1 (Jan 15.5) and record 12 (Dec 15.5) of the 12-record monthly climatology: sst = -1.523593544960022 and -1.4854905605316162 degC, ice_cov = 0.8592175245285034 and 0.8474741578102112, the exact float64 widenings of the file's float32 values (the GSWP3Files netcdf_records pattern). SST_cpl records 12/1 are the lb/ub of the Streams step-0 pin and ice_cov record 1 is the IcePrescribed passthrough pin, so the reader pins the interpolation and clamp inputs; a wrong record, cell, variable or file all fail.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "sst",
+       "time": 0.0,
+       "expected": -1.523593544960022,
+       "coords": {
+        "record": 1
+       }
+      },
+      {
+       "variable": "sst",
+       "time": 0.0,
+       "expected": -1.4854905605316162,
+       "coords": {
+        "record": 12
+       }
+      },
+      {
+       "variable": "ice_cov",
+       "time": 0.0,
+       "expected": 0.8592175245285034,
+       "coords": {
+        "record": 1
+       }
+      },
+      {
+       "variable": "ice_cov",
+       "time": 0.0,
+       "expected": 0.8474741578102112,
+       "coords": {
+        "record": 12
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

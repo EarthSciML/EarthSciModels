@@ -1,0 +1,300 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cdeps_drof",
+  "description": "Stage-2 implementation of the CDEPS DROF data-runoff component with the copyall datamode (cdeps1.0.112, fork stage1/EqESM-cesm-cdeps branch instrument/cdeps-dumps): the stream time-interpolation law of shr_strdata_advance with the tintalgo = 'upper' configuration of the C_JRA_t62 case (streams/dshr_strdata_mod.F90:1292-1391, streams/dshr_tinterp_mod.F90:41-42: the interpolation factors are flb = 0, fub = 1 and the interpolated value is the upper time bound, value = ub) and the copyall datamode law of drof_datamode_copyall_advance (drof/drof_datamode_copyall_mod.F90:115-131): the exports are the stream values with the 1e30 spval zeroed, Forr_rofl = copyall_spval_zero(strm_rofl), Forr_rofi = copyall_spval_zero(strm_rofi), the shared spval-zeroing template of ./cdeps_templates.esm applied by reference (one law one template; the 1e28 test of the Fortran catches the SHR_CONST_SPVAL = 1e30 that marks stream cells without data). The three models are (1) Streams - the upper-algo interpolation: flb = 0, fub = 1 and value from the shared stream_interp template of ./cdeps_templates.esm (the same law as the datm Streams models; day = 1 because the runoff streams are not coszen-interpolated) (untested and not coupled to Drof in this file - the stage-3 skeleton mounts it: the traced streams rows of the stage-1 run are all-zero at the PET-0 Antarctica mesh points - vacuous pins that cannot fail - and a synthetic pin's expected value equals the ub input, which the esm-pin-lint override-copy rule rejects; see stage1/runs/CDEPS_LANE.md Findings and README-cdeps-drof.md); (2) Drof - the copyall datamode consuming the interpolated stream values (the dump rows of drof_exports_<pet>.csv carry the post-interpolation strm_* values, so the Drof model takes them as inputs, the same layering as the datm lane). The netcdf reader (the JRA_runoff data_source and the DrofFiles model) lives in its own file cdeps_drof_files.esm since 2026-12-27 (M8 tooling): the esm test harness ingests every consumed data source of a document for every test build (the 2.85 GB whole-year runoff file is decoded into f64), which made this file's traced-row tests take 114 s of suite time; with the reader split out the harness ingests nothing here (the same cause and fix as the cdeps_datm_jra.esm / cdeps_datm_jra_files.esm split; the reader path stays pinned by the netcdf_first_record_cell_45_741 test of cdeps_drof_files.esm, see stage1/runs/CDEPS_LANE.md 2026-12-27). The traced-row tests pin the stage-1 dumps of the C_JRA_t62_drof_dice_inst run (drof_exports_<pet>.csv, cdeps_strdata_streams_drof.csv in stage1/dumps/cdeps/).",
+  "references": [
+   {
+    "citation": "copyall datamode of the CDEPS data-runoff component, ESCOMP/CDEPS cdeps1.0.112, drof/drof_datamode_copyall_mod.F90 (the source of the pinned laws); stream config of the C_JRA_t62 case (Buildconf/drofconf/drof.streams.xml: stream rof.iaf_jra_1p5_2023, tintalgo upper, taxmode cycle, year_align 1, year_first 1958, year_last 2023)."
+   }
+  ],
+  "license": "MIT"
+ },
+ "models": {
+  "Streams": {
+   "expression_template_imports": [
+    {
+     "ref": "./cdeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "day": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0,
+     "description": "day flag of the shared stream_interp template: 1 (the coszen night branch never applies to the rofl/rofi runoff streams, which are not coszen-interpolated)"
+    },
+    "lb": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "stream value at the lower time bound on the model grid after the spatial map (fldbun_data(LB)), [field units] (the field's own units vary per stream; the law is unit-agnostic)"
+    },
+    "ub": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0,
+     "description": "stream value at the upper time bound (fldbun_data(UB)), [field units] (the field's own units vary per stream; the law is unit-agnostic)"
+    },
+    "flb": {
+     "type": "unknown",
+     "units": "1",
+     "description": "time-interpolation factor on lb: 0 for the upper algo (shr_tInterp_getFactors, dshr_tinterp_mod.F90:41-42, cdeps1.0.112: 'upper - sets factors to data 2 (upper-bound), f1=0, f2=1')"
+    },
+    "fub": {
+     "type": "unknown",
+     "units": "1",
+     "description": "time-interpolation factor on ub: 1 for the upper algo (dshr_tinterp_mod.F90:41-42)"
+    },
+    "value": {
+     "type": "unknown",
+     "units": "1",
+     "description": "the interpolated stream value written into fldbun_model and consumed by the datamode, value = flb*lb + fub*ub = ub for the upper algo, [field units]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "flb",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "1"
+     }
+    },
+    {
+     "lhs": "fub",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 1.0,
+      "units": "1"
+     }
+    },
+    {
+     "lhs": "value",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "stream_interp",
+      "bindings": {
+       "lb": "lb",
+       "ub": "ub",
+       "flb": "flb",
+       "fub": "fub",
+       "day": "day"
+      }
+     }
+    }
+   ],
+   "tests": []
+  },
+  "Drof": {
+   "expression_template_imports": [
+    {
+     "ref": "./cdeps_templates.esm"
+    }
+   ],
+   "variables": {
+    "strm_rofl": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 2.49328522533913175e-05,
+     "description": "interpolated liquid-runoff stream value at the traced point after the upper-algo time interpolation of shr_strdata_advance (drof_exports_<pet>.csv strm_rofl; the interpolation law is the Streams model of this file), [kg/m2/s]"
+    },
+    "strm_rofi": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 1.07797930096806144e-04,
+     "description": "interpolated frozen-runoff stream value (drof_exports_<pet>.csv strm_rofi; the JRA stream always carries the field in the traced run - the 1e30 spval = SHR_CONST_SPVAL marks the field absent, pinned synthetically), [kg/m2/s]"
+    },
+    "Forr_rofl": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "liquid-runoff export to the ocean mediator: the spval-zeroed stream value of drof_datamode_copyall_advance (drof_datamode_copyall_mod.F90:115-123), [kg/m2/s]"
+    },
+    "Forr_rofi": {
+     "type": "unknown",
+     "units": "kg/m^2/s",
+     "description": "frozen-runoff export to the ocean mediator: the spval-zeroed stream value of drof_datamode_copyall_advance (F90:125-131), [kg/m2/s]"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "Forr_rofl",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "copyall_spval_zero",
+      "bindings": {
+       "x": "strm_rofl"
+      }
+     }
+    },
+    {
+     "lhs": "Forr_rofi",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "copyall_spval_zero",
+      "bindings": {
+       "x": "strm_rofi"
+      }
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "traced_copyall_step0_pet2_n364",
+     "description": "Traced copyall row (drof_exports_002.csv step 0, pet 2, local cell n 364; lon -176.5, lat -78.5, a Southern-Ocean cell): both runoff streams present and nonzero, strm_rofl = 2.49328522533913175e-05 and strm_rofi = 1.07797930096806144e-04 kg/m2/s (the first dumped row of the first PET; the copyall pass-through branch of drof_datamode_copyall_mod.F90:115-123 since |strm| < 1e28), so the exports pin the pass-through branch at full dump precision. The defaults of this component were set from this very row.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_rofl": 2.49328522533913175e-05,
+      "strm_rofi": 1.07797930096806144e-04
+     },
+     "assertions": [
+      {
+       "variable": "Forr_rofl",
+       "time": 0.0,
+       "expected": 2.49328522533913175e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Forr_rofi",
+       "time": 0.0,
+       "expected": 1.07797930096806144e-04,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "traced_copyall_step11_pet31_n141",
+     "description": "Traced copyall row (drof_exports_031.csv step 11, pet 31, local cell n 141; lon -39.5, lat +65.5, a Northern-Hemisphere cell at the last traced advance): strm_rofl = 2.82753950462708419e-07 (the smallest traced liquid runoff) and strm_rofi = 1.22046030062725330e-04, both passed through by the copyall law - the frozen runoff exceeds the liquid runoff by ~400x at this high-latitude cell.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_rofl": 2.82753950462708419e-07,
+      "strm_rofi": 1.2204603006272533e-04
+     },
+     "assertions": [
+      {
+       "variable": "Forr_rofl",
+       "time": 0.0,
+       "expected": 2.82753950462708419e-07,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Forr_rofi",
+       "time": 0.0,
+       "expected": 1.2204603006272533e-04,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "traced_copyall_step0_pet24_n571_max_rofl",
+     "description": "Traced copyall row (drof_exports_024.csv step 0, pet 24, local cell n 571; lon +30.5, lat +31.5, a subtropical cell): the largest traced liquid runoff strm_rofl = 2.84454769067484610e-03 kg/m2/s with strm_rofi = 0 exactly (no frozen runoff at this cell), pinning the pass-through branch at the large end of the traced range and the zero frozen-runoff export at the exact dumped 0.0 (a swapped-field wiring Forr_rofi = strm_rofl would fail).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_rofl": 2.8445476906748461e-03,
+      "strm_rofi": 0.0
+     },
+     "assertions": [
+      {
+       "variable": "Forr_rofl",
+       "time": 0.0,
+       "expected": 2.8445476906748461e-03,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Forr_rofi",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "synthetic_spval_zeroing_both",
+     "description": "Synthetic spval row (no dumped cell carries the 1e30 spval - the trace filters to nonzero-liquid-runoff cells, stage1/runs/CDEPS_LANE.md Findings - so the zeroing branch is pinned synthetically): strm_rofl = strm_rofi = 1e30 = SHR_CONST_SPVAL (the marker of stream cells without data) -> |strm| >= 1e28, so both exports are zeroed by the copyall law (drof_datamode_copyall_mod.F90:116-121, 126-131). This is also the fail-ability probe: with the threshold at 1e31 instead of 1e28 the law would export 1e30 and both assertions would fail, so the zeroing branch is genuinely pinned.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_rofl": 1e30,
+      "strm_rofi": 1e30
+     },
+     "assertions": [
+      {
+       "variable": "Forr_rofl",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Forr_rofi",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "synthetic_spval_rofi_absent",
+     "description": "Synthetic mixed row (the real-world absent-rofi case: the stream fills the missing frozen-runoff field with the 1e30 spval, drof_exports header): strm_rofl = 1e-4 kg/m2/s (valid) with strm_rofi = 1e30 (absent) -> Forr_rofl passes through while Forr_rofi is zeroed - both branches of the copyall law engaged on one row.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "strm_rofl": 1e-4,
+      "strm_rofi": 1e30
+     },
+     "assertions": [
+      {
+       "variable": "Forr_rofl",
+       "time": 0.0,
+       "expected": 1e-4,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "Forr_rofi",
+       "time": 0.0,
+       "expected": 0.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
