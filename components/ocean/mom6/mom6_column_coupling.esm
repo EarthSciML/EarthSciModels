@@ -1,0 +1,373 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "mom6_column_coupling",
+  "description": "Coupling edges of the MOM6 column assembly (mom6_column.esm): the eighteen data-flow edges that wire the nine mounted column components (surface forcing + cap imports, boundary fluxes, shortwave absorption, KPP BLD + coefficients, frazil formation, vertical diffusion, the interior-mixing SetDiffusivitySum whose Kt_in/Ks_in feed KPP_calculate in place of dump-fed Kt_in/Ks_in overrides, and the momentum-friction pair VertViscU/VertViscV of mom6_vertvisc.esm) together in the order the Fortran applies them in the diabatic column (MOM_diabatic_driver.F90 diabatic_ALE: set_pen_shortwave, find_uv_at_h, set_diffusivity, KPP_compute_BLD + KPP_calculate, KPP NLT, applyBoundaryFluxesInOut, tracer_vertdiff_Eulerian; make_frazil called twice from diabatic, the second call after tracer_vertdiff). Imported by reference from mom6_column.esm (esm-spec 10.9-10.10) - the single source of this wiring; expands at flatten to exactly the edges this assembly carries. The boundary-I cap wiring (MomCap -> SurfaceForcing, the sixteen areacor-scaled import edges) is NOT part of this library: med2mod_areacor is not a dump column, so the cap's scaled outputs cannot be pinned; that wiring lives inline in m9_ocn_flux.esm (which mounts the same two components), and here the SurfaceForcing inputs are the post-cap boundary-I values of the mom6_sfc_forcing dump (stage 1 boundary I of stage1/runs/MOM6_LANE.md). The penSW_bnd edge (sw -> bflux) is likewise absent: the sw model's band set (nsw = 2 of the reference run) and the bflux model's band set (N_BAND = 10) differ, and coupling transforms cannot express the zero padding (comparison operators are rewrite targets, esm-spec 4.2 / 9.6.8), so bflux.penSW_bnd is a dump-fed parameter; the dump identity sw.penSW_bnd == bflux.penSW_bnd (bands 1..nsw) is verified by the extractor. Every edge here is verified bit-exact against the stage-1 dumps by stage1/analysis/extract_mom6_column_test.py (rel <= 1e-9 for the Kd edge at the pinned interfaces); the Kt_in/Ks_in edges carry the mounted SetDiffusivitySum chain, pinned through the chained KPPCoefs.Kt_out pass-through pins at rel 1e-9 with the Kt_out == Kt_in dump identity; the six reversal edges (T, S, Kt_out, Ks_out, then T, S again) translate the MOM6 top-down layer/iface axis (layer/iface 1 = surface) to the esd bottom-up column axis (lev/lev_nodes 1 = bottom) with the reference run's N_LAYER = 75, the reversal constants written as literals N_LAYER+1 = 76 and N_IFACE+1 = 77. The edge order is load-bearing: the flatten substitutes the edges in file order, so an edge whose source is a parameter bound by another edge must be listed before its binding edge - the KPPBLD.uStar -> KPPCoefs.uStar_s edge (0) precedes the SurfaceForcing.ustar -> KPPBLD.uStar edge (2), the only parameter-to-parameter chain in this library (KPPBLD.uStar is the only edge-bound parameter used as an edge source; all other sources are computed unknowns).",
+  "tags": [
+   "eqesm:stage2",
+   "ocean",
+   "mom6",
+   "coupling"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "MOM6 (Modular Ocean Model 6), ESCOMP/CESM components/mom (dev/ncar_260909; instrumented fork stage1/EqESM-cesm-mom6 branch instrument/mom6-dumps, reference run C_JRA_t62_mom6_inst) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ]
+ },
+ "coupling_roles": {
+  "SurfaceForcing": {
+   "description": "the surface forcing import-to-fluxes mapping (SurfaceForcing of mom6_surface_forcing.esm)"
+  },
+  "ShortwaveAbsorption": {
+   "description": "penetrating shortwave absorption (ShortwaveAbsorption of mom6_shortwave.esm)"
+  },
+  "BoundaryFluxes": {
+   "description": "the surface boundary fluxes of applyBoundaryFluxesInOut (BoundaryFluxes of mom6_bflux.esm)"
+  },
+  "KPPBLD": {
+   "description": "the KPP boundary layer depth computation (KPPBLD of mom6_kpp.esm, KPP_compute_BLD)"
+  },
+  "KPPCoefs": {
+   "description": "the KPP diffusivity computation (KPPCoefs of mom6_kpp.esm, KPP_calculate)"
+  },
+  "FrazilFormation": {
+   "description": "frazil formation (FrazilFormation of mom6_frazil.esm, make_frazil call 2, post-diabatic)"
+  },
+  "SetDiffusivitySum": {
+   "description": "the interior diffusivity aggregation (SetDiffusivitySum of mom6_set_diffusivity.esm, MOM_set_diffusivity.F90 set_diffusivity)"
+  },
+  "TridiagonalMixing": {
+   "description": "implicit vertical tracer diffusion (TridiagonalMixing of mom6_vertical_diffusion.esm, tracer_vertdiff_Eulerian)"
+  },
+  "VertViscU": {
+   "description": "the u-component vertical momentum friction (VertViscU of mom6_vertvisc.esm, vertvisc of MOM_vert_friction.F90)"
+  },
+  "VertViscV": {
+   "description": "the v-component vertical momentum friction (VertViscV of mom6_vertvisc.esm, vertvisc of MOM_vert_friction.F90)"
+  }
+ },
+ "coupling": [
+  {
+   "type": "variable_map",
+   "from": "KPPBLD.uStar",
+   "to": "KPPCoefs.uStar_s",
+   "transform": "param_to_var",
+   "description": "uStar into KPP_calculate's ustar, the scale of the KPP diffusivity (Kd ~ kappa ustar sigma phi). Bit-exact on every row: kpp_obl.uStar == kpp.uStar."
+  },
+  {
+   "type": "variable_map",
+   "from": "KPPBLD.z_inter",
+   "to": "KPPCoefs.z_inter_s",
+   "transform": "param_to_var",
+   "description": "the KPP-computed interface depths z_inter (KPP_compute_BLD output, from the h/dz of the input column) into KPP_calculate's z_inter (MOM_CVMix_KPP.F90), which set the sigma = z/z_OBL of the diffusivity profile. Bit-exact on every row: kpp_obl.z_inter == kpp.z_inter (extractor check)."
+  },
+  {
+   "type": "variable_map",
+   "from": "SurfaceForcing.ustar",
+   "to": "KPPBLD.uStar",
+   "transform": "param_to_var",
+   "description": "the surface friction velocity (surfFricVel of the forcing, mom_surface_forcing_nuopc.F90) into KPP_compute_BLD's uStar (MOM_CVMix_KPP.F90); the value that sizes the turbulent velocity scale and the bulk Richardson numbers. Bit-exact on every paired dump row: sfc.ustar == kpp_obl.uStar (the sfc dump rows are the lag-call step k, the column dumps step k+1; extractor check)."
+  },
+  {
+   "type": "variable_map",
+   "from": "SurfaceForcing.p_surf_full",
+   "to": "KPPBLD.p_surf",
+   "transform": "param_to_var",
+   "description": "the surface pressure (tv%p_surf = pslv of the cap import, identical to the forcing's p_surf_full = p) into KPP_compute_BLD's p_surf, used for the pressure-limited OBL branch and the density evaluation. Bit-exact on every paired row: sfc.p_surf_full == kpp_obl.p_surf."
+  },
+  {
+   "type": "variable_map",
+   "from": "SurfaceForcing.p_surf_full",
+   "to": "FrazilFormation.p_surf",
+   "transform": "param_to_var",
+   "description": "the surface pressure into make_frazil's p_surf (MOM_diabatic_aux.F90 make_frazil :122-250), which enters the layer pressures of the freezing-temperature computation. Bit-exact on every paired row: sfc.p_surf_full == frazil.p_surf."
+  },
+  {
+   "type": "variable_map",
+   "from": "ShortwaveAbsorption.dT",
+   "to": "BoundaryFluxes.dT",
+   "transform": "param_to_var",
+   "description": "the shortwave heating profile dT_k computed by absorbRemainingSW (MOM_opacity.F90) into applyBoundaryFluxesInOut's dTemp_from_shortwave (MOM_diabatic_aux.F90:702-1483): T_after = T_mass + dT. The dump identity bflux.T_after - sw.dT == bflux.T_before holds at rel ~2e-16 on layers 2..75 of every row (layer 1 is the surface_mix cell; extractor check)."
+  },
+  {
+   "type": "variable_map",
+   "from": "BoundaryFluxes.h_after",
+   "to": "ShortwaveAbsorption.h",
+   "transform": "param_to_var",
+   "description": "the post-mass-flux thickness (the h_after of applyBoundaryFluxesInOut, after the netMassIn/netMassOut adjustment of the surface cell) into absorbRemainingSW's h_k: the penetration depths use the thickness AFTER the flux adjustment (the sw lane's h = bflux h_after, make_mom6_sw_abs_tests.py; bit-exact)."
+  },
+  {
+   "type": "variable_map",
+   "from": "BoundaryFluxes.h_after",
+   "to": "FrazilFormation.h",
+   "transform": "param_to_var",
+   "description": "the post-diabatic thickness (h_after, unchanged by the vertical diffusion) into make_frazil's h, which sizes the layer heat capacity hc and the supercooling heat requirement. Bit-exact on every row: bflux.h_after == frazil.h (the frazil dump holds the post-bflux thickness; extractor check)."
+  },
+  {
+   "type": "variable_map",
+   "from": "BoundaryFluxes.T_after",
+   "to": "TridiagonalMixing.T_before",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i"
+    ],
+    "ranges": {
+     "i": {
+      "from": "lev"
+     }
+    },
+    "expr": {
+     "op": "index",
+     "args": [
+      "BoundaryFluxes.T_after",
+      {
+       "op": "-",
+       "args": [
+        {
+         "op": "const",
+         "args": [],
+         "value": 76.0,
+         "units": "1"
+        },
+        "i"
+       ]
+      }
+     ]
+    },
+    "args": [
+     "BoundaryFluxes.T_after"
+    ]
+   },
+   "description": "the post-bflux temperature into tracer_vertdiff_Eulerian's T_before (MOM_tracer_diabatic.F90:384-413), reversed from the MOM6 top-down layer axis (layer 1 = surface) to the esd bottom-up lev axis (lev 1 = bottom): T_before[lev i] = T_after[layer N_LAYER+1-i] with the reference run's N_LAYER = 75 (reversal constant N_LAYER+1 = 76). Bit-exact on every row: bflux.T_after == tri.T_before."
+  },
+  {
+   "type": "variable_map",
+   "from": "BoundaryFluxes.S_after",
+   "to": "TridiagonalMixing.S_before",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i"
+    ],
+    "ranges": {
+     "i": {
+      "from": "lev"
+     }
+    },
+    "expr": {
+     "op": "index",
+     "args": [
+      "BoundaryFluxes.S_after",
+      {
+       "op": "-",
+       "args": [
+        {
+         "op": "const",
+         "args": [],
+         "value": 76.0,
+         "units": "1"
+        },
+        "i"
+       ]
+      }
+     ]
+    },
+    "args": [
+     "BoundaryFluxes.S_after"
+    ]
+   },
+   "description": "the post-bflux salinity into tracer_vertdiff_Eulerian's S_before, reversed as the T edge (S_before[lev i] = S_after[layer N_LAYER+1-i], reversal constant N_LAYER+1 = 76). Bit-exact on every row: bflux.S_after == tri.S_before."
+  },
+  {
+   "type": "variable_map",
+   "from": "KPPCoefs.Kt_out",
+   "to": "TridiagonalMixing.Kd_heat",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i"
+    ],
+    "ranges": {
+     "i": {
+      "from": "lev_nodes"
+     }
+    },
+    "expr": {
+     "op": "index",
+     "args": [
+      "KPPCoefs.Kt_out",
+      {
+       "op": "-",
+       "args": [
+        {
+         "op": "const",
+         "args": [],
+         "value": 77.0,
+         "units": "1"
+        },
+        "i"
+       ]
+      }
+     ]
+    },
+    "args": [
+     "KPPCoefs.Kt_out"
+    ]
+   },
+   "description": "the KPP heat diffusivity Kt_out (KPP_calculate output; the KPP profile at interfaces 1..kwup and the set_diffusivity interior Kt_in elsewhere, MOM_CVMix_KPP.F90 kpp_override_nonzero) into tracer_vertdiff's Kd_heat, reversed from the MOM6 top-down iface axis to the esd bottom-up lev_nodes axis: Kd_heat[lev_nodes i] = Kt_out[iface N_IFACE+1-i] with N_IFACE = 76 (reversal constant N_IFACE+1 = 77). Equals the tri dump Kd_heat at rel <= 1e-9 on the pinned interfaces of the pinned rows; the interfaces where the separately-called calculate_CVMix_conv (MOM_diabatic_driver.F90) adds convective diffusivity are NOT reproduced (that call is not mounted) - the pinned rows/interfaces avoid them (README-mom6-column.md; extractor kpp_tri_bad_ifc)."
+  },
+  {
+   "type": "variable_map",
+   "from": "KPPCoefs.Ks_out",
+   "to": "TridiagonalMixing.Kd_salt",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i"
+    ],
+    "ranges": {
+     "i": {
+      "from": "lev_nodes"
+     }
+    },
+    "expr": {
+     "op": "index",
+     "args": [
+      "KPPCoefs.Ks_out",
+      {
+       "op": "-",
+       "args": [
+        {
+         "op": "const",
+         "args": [],
+         "value": 77.0,
+         "units": "1"
+        },
+        "i"
+       ]
+      }
+     ]
+    },
+    "args": [
+     "KPPCoefs.Ks_out"
+    ]
+   },
+   "description": "the KPP salt diffusivity Ks_out into tracer_vertdiff's Kd_salt, reversed as the Kt_out edge (Kd_salt[lev_nodes i] = Ks_out[iface N_IFACE+1-i], reversal constant N_IFACE+1 = 77). Identical to Kd_heat on the traced columns (the Kd_salt = Kd_heat identity of the stable traced columns); equals the tri dump Kd_salt on the pinned interfaces."
+  },
+  {
+   "type": "variable_map",
+   "from": "SetDiffusivitySum.Kt_in",
+   "to": "KPPCoefs.Kt_in",
+   "transform": "param_to_var",
+   "description": "the interior heat diffusivity Kt_in = Kd_int + Kd1_T (the mounted SetDiffusivitySum, MOM_diabatic_driver.F90:1504-1505) into KPP_calculate's incoming heat diffusivity, replacing the dump-fed Kt_in override; on the pinned rows the pass-through interfaces (KPP Kd_heat = 0) carry the chain's value into Kt_out and hence into the vertdiff Kd edge. The chain pin KPPCoefs.Kt_out at iface 25 (row 1) / 40 (row 2) pins Kt_in through the pass-through branch at rel 1e-9; the dump identity Kt_out == Kt_in at those interfaces is verified by the extractor."
+  },
+  {
+   "type": "variable_map",
+   "from": "SetDiffusivitySum.Ks_in",
+   "to": "KPPCoefs.Ks_in",
+   "transform": "param_to_var",
+   "description": "the interior salt diffusivity Ks_in = Kd_int + Kd1_S into KPP_calculate's incoming salt diffusivity, replacing the dump-fed Ks_in override; the salt channel is exercised through the deep ptend_S/ent_s pins of the vertdiff (Kd_salt at the pinned pass-through interfaces)."
+  },
+  {
+   "type": "variable_map",
+   "from": "TridiagonalMixing.T",
+   "to": "FrazilFormation.T_before",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i"
+    ],
+    "ranges": {
+     "i": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "index",
+     "args": [
+      "TridiagonalMixing.T",
+      {
+       "op": "-",
+       "args": [
+        {
+         "op": "const",
+         "args": [],
+         "value": 76.0,
+         "units": "1"
+        },
+        "i"
+       ]
+      }
+     ]
+    },
+    "args": [
+     "TridiagonalMixing.T"
+    ]
+   },
+   "description": "the post-vertdiff temperature into make_frazil call 2 (the make_frazil call after tracer_vertdiff in MOM_diabatic_driver.F90 diabatic), reversed from the esd bottom-up lev axis to the MOM6 top-down layer axis: T_before[layer i] = T[lev N_LAYER+1-i] (reversal constant N_LAYER+1 = 76). Bit-exact on every row: tri.T_after == frazil(call 2).T_before."
+  },
+  {
+   "type": "variable_map",
+   "from": "TridiagonalMixing.S",
+   "to": "FrazilFormation.S",
+   "transform": {
+    "op": "faq",
+    "output_idx": [
+     "i"
+    ],
+    "ranges": {
+     "i": {
+      "from": "layer"
+     }
+    },
+    "expr": {
+     "op": "index",
+     "args": [
+      "TridiagonalMixing.S",
+      {
+       "op": "-",
+       "args": [
+        {
+         "op": "const",
+         "args": [],
+         "value": 76.0,
+         "units": "1"
+        },
+        "i"
+       ]
+      }
+     ]
+    },
+    "args": [
+     "TridiagonalMixing.S"
+    ]
+   },
+   "description": "the post-vertdiff salinity into make_frazil call 2, reversed as the T edge (S[layer i] = S[lev N_LAYER+1-i], reversal constant N_LAYER+1 = 76). Bit-exact on every row: tri.S_after == frazil(call 2).S."
+  },
+  {
+   "type": "variable_map",
+   "from": "SurfaceForcing.taux",
+   "to": "VertViscU.stress",
+   "transform": "param_to_var",
+   "description": "the u-component wind stress into the u momentum-friction mount: the forcing's taux (the masked_pair_average of the u_flux/u_flux_east pair, mom_surface_forcing_nuopc.F90:943-951) is the stress the vertvisc law applies as its surface boundary flux kdudz_top = stress/H_to_RZ (MOM_vert_friction.F90:676 surface_stress = dt_Rho0*taux). The assembly pairing is verified bit-exact by extract_mom6_vertvisc_tuples.py --assembly: the sfc row's taux equals the vertvisc dump's taux_u at the pinned dyn_step."
+  },
+  {
+   "type": "variable_map",
+   "from": "SurfaceForcing.tauy",
+   "to": "VertViscV.stress",
+   "transform": "param_to_var",
+   "description": "the v-component wind stress into the v momentum-friction mount, the mirror of the taux edge (the forcing's tauy = masked_pair_average(v_flux, v_flux_north, mask_north) enters kdudz_top = stress/H_to_RZ of the v solve; verified bit-exact against the vertvisc dump's tauy_v at the pinned dyn_step)."
+  }
+ ]
+}

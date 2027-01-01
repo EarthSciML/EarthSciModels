@@ -1,0 +1,1326 @@
+{
+  "esm": "2.0.0",
+  "metadata": {
+    "name": "mom6_thickness_diffuse_templates",
+    "description": "Operator library for the stage-2 GM thickness-diffusion + MEKE models of stage2/mom6_thickness_diffuse.esm (reference configuration C_JRA_t62_mom6_thdiff_inst of the instrumented fork; see stage1/runs/MOM6_LANE.md, wave 8). The laws of MOM_thickness_diffuse.F90 thickness_diffuse_full (Khth_loc, the KH depth structure, the face EOS and stratification, the FGNV streamfunction chain Sfn_raw/ratio/limiting/uhD/sfn_x, the FGNV residual identity, the GM work and the availability clamps) and of MOM_MEKE.F90 step_forward_MEKE (the kh_flux block's Kh_here CFL bound and the harmonic-mass + upwind face fluxes) are written once here as operators and applied per face orientation (u/east vs v/north) by the consuming models, mirroring how the imported mom6_cgrid rules come in x/y pairs. Scalar run constants (KHTH, KHTH_MIN, KHTH_MAX_CFL, DZ_NEGLECT, H_NEGLECT, N2_FLOOR, I_SLOPE_MAX2, FGNV_SCALE, G_RHO0, G_EARTH, ALPHA, EPS, ANGSTROM, dt, KHMEKE_FAC, mass_neglect, advFac) are free names resolved at the consuming model. The limiting-chain running recurrence itself is a self-referential scan and cannot be an operator (operators cannot reference their own output), so it is written once per face orientation as a model equation (R_u / R_v in mom6_thickness_diffuse.esm); every other law below is an operator."
+  },
+  "metaparameters": {
+    "N_I": {
+      "type": "integer",
+      "default": 3,
+      "description": "Number of T cells along the C-grid x axis of the traced sub-box, [-]."
+    },
+    "N_J": {
+      "type": "integer",
+      "default": 3,
+      "description": "Number of T cells along the C-grid y axis of the traced sub-box, [-]."
+    },
+    "N_K": {
+      "type": "integer",
+      "default": 75,
+      "description": "Number of MOM6 layers (GV%ke = 75 for the reference run), [-]."
+    }
+  },
+  "index_sets": {
+    "i": {"kind": "interval", "size": "N_I"},
+    "j": {"kind": "interval", "size": "N_J"},
+    "k": {"kind": "interval", "size": "N_K"},
+    "kp": {"kind": "interval", "size": {"op": "+", "args": ["N_K", 1]}}
+  },
+  "expression_templates": {
+    "mom6_thdiff_khth_loc": {
+      "description": "The local GM thickness diffusivity Khth_loc of one face (MOM_thickness_diffuse.F90:1271-1273, the GEOMETRIC + Resoln + Depth scaling): Khth_loc = max(KHTH_MIN, (KHTH + obcm*ALPHA*0.5*(MEKE_a + MEKE_b)/(SN + EPS)) * Res * Depth), with the OBC mask zeroing the MEKE contribution at closed faces. Applied per face orientation: the east face binds (OBCmCu_e, MEKE_c, MEKE_e, SN_u_e, Res_fn_u_e, Depth_fn_u_e) and the north face (OBCmCv_n, MEKE_c, MEKE_n, SN_v_n, Res_fn_v_n, Depth_fn_v_n); the west/south faces are the east/north operator at the (i-1,j)/(i,j-1) cells. Scalar free names: KHTH, ALPHA, EPS, KHTH_MIN.",
+      "params": ["obcm", "meke_a", "meke_b", "SN", "Res", "Depth"],
+      "body": {
+        "op": "max",
+        "args": [
+          "KHTH_MIN",
+          {
+            "op": "*",
+            "args": [
+              {
+                "op": "+",
+                "args": [
+                  "KHTH",
+                  {
+                    "op": "/",
+                    "args": [
+                      {
+                        "op": "*",
+                        "args": [
+                          {"op": "*", "args": [{"op": "*", "args": ["obcm", "ALPHA"]}, 0.5]},
+                          {"op": "+", "args": ["meke_a", "meke_b"]}
+                        ]
+                      },
+                      {"op": "+", "args": ["SN", "EPS"]}
+                    ]
+                  }
+                ]
+              },
+              {"op": "*", "args": ["Res", "Depth"]}
+            ]
+          }
+        ]
+      }
+    },
+    "mom6_thdiff_face_kh1": {
+      "description": "The surface (kp = 1) thickness diffusivity of one face (MOM_thickness_diffuse.F90:1274-1278): KH(1) = min(0.25*KHTH_MAX_CFL/(dt*(Idx2^2 + Idy2^2)), Khth_loc), the MAX_KHTH_CFL bound on the face metric. Kept as a separate [i,j] operator so the depth-structure operator (mom6_thdiff_face_KH) can consume KH(1) as an input: an operator cannot read its own output, so the kp = 1 value cannot be read back from the full KH field. Scalar free names: KHTH_MAX_CFL, dt.",
+      "params": ["idx2", "idy2", "Khth_loc"],
+      "body": {
+        "op": "min",
+        "args": [
+          {
+            "op": "/",
+            "args": [
+              {"op": "*", "args": [0.25, "KHTH_MAX_CFL"]},
+              {
+                "op": "*",
+                "args": [
+                  "dt",
+                  {"op": "+", "args": [{"op": "^", "args": ["idx2", 2]}, {"op": "^", "args": ["idy2", 2]}]}
+                ]
+              }
+            ]
+          },
+          "Khth_loc"
+        ]
+      }
+    },
+    "mom6_thdiff_face_KH": {
+      "description": "The face thickness diffusivity depth structure (MOM_thickness_diffuse.F90:1279-1282): KH(kp=1) = KH1 and KH(kp) = max(KHTH_MIN, KH(1)*0.5*(khth_a(kp-1) + khth_b(kp-1))) for kp = 2..nz+1, the EBT-structure scaling of the kp = 1 value by the 2-cell layer average of the stored khth structure fields. Scalar free names: KHTH_MIN.",
+      "params": ["KH1", "khth_a", "khth_b"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j", "kp"],
+        "args": ["KH1", "khth_a", "khth_b"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "kp": [1, {"op": "+", "args": ["N_K", 1]}]
+        },
+        "expr": {
+          "op": "ifelse",
+          "args": [
+            {"op": "<=", "args": ["kp", 1]},
+            {"op": "index", "args": ["KH1", "i", "j"]},
+            {
+              "op": "max",
+              "args": [
+                "KHTH_MIN",
+                {
+                  "op": "*",
+                  "args": [
+                    {"op": "index", "args": ["KH1", "i", "j"]},
+                    {
+                      "op": "*",
+                      "args": [
+                        0.5,
+                        {
+                          "op": "+",
+                          "args": [
+                            {"op": "index", "args": ["khth_a", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]},
+                            {"op": "index", "args": ["khth_b", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mom6_thdiff_face_avg2cell": {
+      "description": "The 2-cell face average of two adjacent cells' fields, 0.5*(FA+FB) at every layer (MOM_thickness_diffuse.F90:1111-1122): the k-axis analog of mom6_thdiff_face_pu, applied to the tracer pair of a face (the c cell and the e/n neighbour-cell parameter) where the stencil's neighbour values live in their own fields rather than at shifted cell indices. Used for the face temperature and salinity that feed the EOS.",
+      "params": [
+        "FA",
+        "FB"
+      ],
+      "body": {
+        "op": "faq",
+        "output_idx": [
+          "i",
+          "j",
+          "k"
+        ],
+        "args": [
+          "FA",
+          "FB"
+        ],
+        "ranges": {
+          "i": [
+            1,
+            "N_I"
+          ],
+          "j": [
+            1,
+            "N_J"
+          ],
+          "k": [
+            1,
+            "N_K"
+          ]
+        },
+        "expr": {
+          "op": "*",
+          "args": [
+            0.5,
+            {
+              "op": "+",
+              "args": [
+                {
+                  "op": "index",
+                  "args": [
+                    "FA",
+                    "i",
+                    "j",
+                    "k"
+                  ]
+                },
+                {
+                  "op": "index",
+                  "args": [
+                    "FB",
+                    "i",
+                    "j",
+                    "k"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+  "mom6_thdiff_face_avg2": {
+      "description": "The 2-layer pairing of a face 2-cell average (MOM_thickness_diffuse.F90:1114-1122): the interface-k face value is F(k) for k = 1 and 0.5*(F(k) + F(k-1)) for k >= 2, where F is the per-layer 2-cell average of the face's two cells (mom6_thdiff_face_avg2cell). Used for the face temperature and salinity that feed the EOS.",
+      "params": ["F"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j", "k"],
+        "args": ["F"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "k": [1, "N_K"]
+        },
+        "expr": {
+          "op": "ifelse",
+          "args": [
+            {"op": "<=", "args": ["k", 1]},
+            {"op": "index", "args": ["F", "i", "j", "k"]},
+            {
+              "op": "*",
+              "args": [
+                0.5,
+                {
+                  "op": "+",
+                  "args": [
+                    {"op": "index", "args": ["F", "i", "j", "k"]},
+                    {"op": "index", "args": ["F", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["k", 1]}, 1]}, "N_K"]}]}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mom6_thdiff_face_pu": {
+      "description": "The face-average interface pressure p_u(k) = 0.5*(presA(k) + presB(k)) at interface k (MOM_thickness_diffuse.F90:1111-1113 / 1187-1189): the 2-cell average of the interface-pressure field. The face 2-cell average is written here once on the kp axis (the per-layer mom6_thdiff_face_avg2cell is k-axis-only and cannot be applied to the interface field) and applied per face orientation.",
+      "params": ["presA", "presB"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j", "k"],
+        "args": ["presA", "presB"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "k": [1, "N_K"]
+        },
+        "expr": {
+          "op": "*",
+          "args": [
+            0.5,
+            {
+              "op": "+",
+              "args": [
+                {"op": "index", "args": ["presA", "i", "j", "k"]},
+                {"op": "index", "args": ["presB", "i", "j", "k"]}
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mom6_thdiff_face_drdiB": {
+      "description": "The layer-k horizontal density difference across the face (MOM_thickness_diffuse.F90:1115-1116 / 1190-1191): drdiB(k) = drho_dT(k)*(TB(k) - TA(k)) + drho_dS(k)*(SB(k) - SA(k)), the isopycnal-slope numerator of the GM streamfunction work, with the EOS derivatives at interface k. Applied per face orientation.",
+      "params": ["drho_dT", "drho_dS", "TA", "TB", "SA", "SB"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j", "k"],
+        "args": ["drho_dT", "drho_dS", "TA", "TB", "SA", "SB"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "k": [1, "N_K"]
+        },
+        "expr": {
+          "op": "+",
+          "args": [
+            {
+              "op": "*",
+              "args": [
+                {"op": "index", "args": ["drho_dT", "i", "j", "k"]},
+                {"op": "-", "args": [{"op": "index", "args": ["TB", "i", "j", "k"]}, {"op": "index", "args": ["TA", "i", "j", "k"]}]}
+              ]
+            },
+            {
+              "op": "*",
+              "args": [
+                {"op": "index", "args": ["drho_dS", "i", "j", "k"]},
+                {"op": "-", "args": [{"op": "index", "args": ["SB", "i", "j", "k"]}, {"op": "index", "args": ["SA", "i", "j", "k"]}]}
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mom6_thdiff_face_drdk": {
+      "description": "The vertical density difference of one cell's tracer pair across interface k (MOM_thickness_diffuse.F90:1117-1118 / 1192-1193): drdk(k) = drho_dT(k)*(Tf(k) - Tf(k-1)) + drho_dS(k)*(Sf(k) - Sf(k-1)) for k >= 2 and 0 at k = 1, the stratification numerator on one side of the face. Applied per cell side: the left side binds the c-cell tracers and the right side the e/n-cell tracers.",
+      "params": ["drho_dT", "drho_dS", "Tf", "Sf"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j", "k"],
+        "args": ["drho_dT", "drho_dS", "Tf", "Sf"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "k": [1, "N_K"]
+        },
+        "expr": {
+          "op": "ifelse",
+          "args": [
+            {"op": "<=", "args": ["k", 1]},
+            0.0,
+            {
+              "op": "+",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    {"op": "index", "args": ["drho_dT", "i", "j", "k"]},
+                    {"op": "-", "args": [{"op": "index", "args": ["Tf", "i", "j", "k"]}, {"op": "index", "args": ["Tf", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["k", 1]}, 1]}, "N_K"]}]}]}
+                  ]
+                },
+                {
+                  "op": "*",
+                  "args": [
+                    {"op": "index", "args": ["drho_dS", "i", "j", "k"]},
+                    {"op": "-", "args": [{"op": "index", "args": ["Sf", "i", "j", "k"]}, {"op": "index", "args": ["Sf", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["k", 1]}, 1]}, "N_K"]}]}]}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mom6_thdiff_face_drdkDe": {
+      "description": "The interface-K density-difference combination drdkDe(K) = drdkR(K)*eB(K) - drdkL(K)*eA(K) (MOM_thickness_diffuse.F90:1119), zero at the kp = 1 and kp = nz+1 boundaries (the Fortran fills interfaces 2..nz only).",
+      "params": ["drdkL", "drdkR", "eA", "eB"],
+      "body": {
+        "op": "makearray",
+        "args": [],
+        "regions": [
+          [[1, "N_I"], [1, "N_J"], [2, "N_K"]],
+          [[1, "N_I"], [1, "N_J"], [1, 1]],
+          [[1, "N_I"], [1, "N_J"], [{"op": "+", "args": ["N_K", 1]}, {"op": "+", "args": ["N_K", 1]}]]
+        ],
+        "values": [
+          {
+            "op": "faq",
+            "output_idx": ["i", "j", "kp"],
+            "args": ["drdkL", "drdkR", "eA", "eB"],
+            "ranges": {
+              "i": [1, "N_I"],
+              "j": [1, "N_J"],
+              "kp": [2, "N_K"]
+            },
+            "expr": {
+              "op": "-",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    {"op": "index", "args": ["drdkR", "i", "j", "kp"]},
+                    {"op": "index", "args": ["eB", "i", "j", "kp"]}
+                  ]
+                },
+                {
+                  "op": "*",
+                  "args": [
+                    {"op": "index", "args": ["drdkL", "i", "j", "kp"]},
+                    {"op": "index", "args": ["eA", "i", "j", "kp"]}
+                  ]
+                }
+              ]
+            }
+          },
+          {"op": "const", "args": [], "value": 0.0, "units": "kg/m^2"},
+          {"op": "const", "args": [], "value": 0.0, "units": "kg/m^2"}
+        ]
+      }
+    },
+    "mom6_thdiff_face_dzN2": {
+      "description": "The face stratification dzN2(K) at interior interface K = 2..nz (MOM_thickness_diffuse.F90:1106-1137): the harmonic-thickness-weighted density stratification N2 = drdz*G_RHO0 with the harmonic weights wtL/wtR built from the 2-layer cell thickness products hg2 and harmonic means ha of both cells, floored by N2_FLOOR = (strat_floor*OMEGA)^2, and scaled by the 2-cell layer-pair dz harmonic factor 0.5*(dzg2A/dzaA + dzg2B/dzaB); zero at the kp = 1 and kp = nz+1 boundaries. Scalar free names: H_NEGLECT, H_NEGLECT2, DZ_NEGLECT, DZ_NEGLECT2, G_RHO0, N2_FLOOR.",
+      "params": ["hA", "hB", "dzA", "dzB", "drdkL", "drdkR"],
+      "body": {
+        "op": "makearray",
+        "args": [],
+        "regions": [
+          [[1, "N_I"], [1, "N_J"], [2, "N_K"]],
+          [[1, "N_I"], [1, "N_J"], [1, 1]],
+          [[1, "N_I"], [1, "N_J"], [{"op": "+", "args": ["N_K", 1]}, {"op": "+", "args": ["N_K", 1]}]]
+        ],
+        "values": [
+          {
+            "op": "faq",
+            "output_idx": ["i", "j", "kp"],
+            "args": ["hA", "hB", "dzA", "dzB", "drdkL", "drdkR"],
+            "ranges": {
+              "i": [1, "N_I"],
+              "j": [1, "N_J"],
+              "kp": [2, "N_K"]
+            },
+            "expr": {
+              "op": "*",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    0.5,
+                    {
+                      "op": "+",
+                      "args": [
+                        {
+                          "op": "/",
+                          "args": [
+                            {
+                              "op": "+",
+                              "args": [
+                                {
+                                  "op": "*",
+                                  "args": [
+                                    {"op": "index", "args": ["dzA", "i", "j", "kp"]},
+                                    {"op": "index", "args": ["dzB", "i", "j", "kp"]}
+                                  ]
+                                },
+                                "DZ_NEGLECT2"
+                              ]
+                            },
+                            {
+                              "op": "+",
+                              "args": [
+                                {
+                                  "op": "*",
+                                  "args": [
+                                    0.5,
+                                    {"op": "+", "args": [{"op": "index", "args": ["dzA", "i", "j", "kp"]}, {"op": "index", "args": ["dzB", "i", "j", "kp"]}]}
+                                  ]
+                                },
+                                "DZ_NEGLECT"
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "op": "/",
+                          "args": [
+                            {
+                              "op": "+",
+                              "args": [
+                                {
+                                  "op": "*",
+                                  "args": [
+                                    {"op": "index", "args": ["dzA", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]},
+                                    {"op": "index", "args": ["dzB", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}
+                                  ]
+                                },
+                                "DZ_NEGLECT2"
+                              ]
+                            },
+                            {
+                              "op": "+",
+                              "args": [
+                                {
+                                  "op": "*",
+                                  "args": [
+                                    0.5,
+                                    {"op": "+", "args": [{"op": "index", "args": ["dzA", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}, {"op": "index", "args": ["dzB", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                  ]
+                                },
+                                "DZ_NEGLECT"
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "op": "max",
+                  "args": [
+                    "N2_FLOOR",
+                    {
+                      "op": "*",
+                      "args": [
+                        "G_RHO0",
+                        {
+                          "op": "/",
+                          "args": [
+                            {
+                              "op": "+",
+                              "args": [
+                                {
+                                  "op": "*",
+                                  "args": [
+                                    {
+                                      "op": "+",
+                                      "args": [
+                                        {
+                                          "op": "*",
+                                          "args": [
+                                            {
+                                              "op": "+",
+                                              "args": [
+                                                {
+                                                  "op": "*",
+                                                  "args": [
+                                                    {"op": "index", "args": ["hA", "i", "j", "kp"]},
+                                                    {"op": "index", "args": ["hA", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}
+                                                  ]
+                                                },
+                                                "H_NEGLECT2"
+                                              ]
+                                            },
+                                            {
+                                              "op": "*",
+                                              "args": [
+                                                {
+                                                  "op": "+",
+                                                  "args": [
+                                                    {
+                                                      "op": "*",
+                                                      "args": [
+                                                        0.5,
+                                                        {"op": "+", "args": [{"op": "index", "args": ["hB", "i", "j", "kp"]}, {"op": "index", "args": ["hB", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                                      ]
+                                                    },
+                                                    "H_NEGLECT"
+                                                  ]
+                                                },
+                                                {
+                                                  "op": "+",
+                                                  "args": [
+                                                    {
+                                                      "op": "*",
+                                                      "args": [
+                                                        0.5,
+                                                        {"op": "+", "args": [{"op": "index", "args": ["hB", "i", "j", "kp"]}, {"op": "index", "args": ["hB", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                                      ]
+                                                    },
+                                                    "H_NEGLECT"
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {"op": "index", "args": ["drdkL", "i", "j", "kp"]}
+                                  ]
+                                },
+                                {
+                                  "op": "*",
+                                  "args": [
+                                    {
+                                      "op": "+",
+                                      "args": [
+                                        {
+                                          "op": "*",
+                                          "args": [
+                                            {
+                                              "op": "+",
+                                              "args": [
+                                                {
+                                                  "op": "*",
+                                                  "args": [
+                                                    {"op": "index", "args": ["hB", "i", "j", "kp"]},
+                                                    {"op": "index", "args": ["hB", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}
+                                                  ]
+                                                },
+                                                "H_NEGLECT2"
+                                              ]
+                                            },
+                                            {
+                                              "op": "*",
+                                              "args": [
+                                                {
+                                                  "op": "+",
+                                                  "args": [
+                                                    {
+                                                      "op": "*",
+                                                      "args": [
+                                                        0.5,
+                                                        {"op": "+", "args": [{"op": "index", "args": ["hA", "i", "j", "kp"]}, {"op": "index", "args": ["hA", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                                      ]
+                                                    },
+                                                    "H_NEGLECT"
+                                                  ]
+                                                },
+                                                {
+                                                  "op": "+",
+                                                  "args": [
+                                                    {
+                                                      "op": "*",
+                                                      "args": [
+                                                        0.5,
+                                                        {"op": "+", "args": [{"op": "index", "args": ["hA", "i", "j", "kp"]}, {"op": "index", "args": ["hA", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                                      ]
+                                                    },
+                                                    "H_NEGLECT"
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {"op": "index", "args": ["drdkR", "i", "j", "kp"]}
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "op": "+",
+                              "args": [
+                                {
+                                  "op": "*",
+                                  "args": [
+                                    {
+                                      "op": "+",
+                                      "args": [
+                                        {
+                                          "op": "*",
+                                          "args": [
+                                            0.5,
+                                            {"op": "+", "args": [{"op": "index", "args": ["hA", "i", "j", "kp"]}, {"op": "index", "args": ["hA", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                          ]
+                                        },
+                                        "H_NEGLECT"
+                                      ]
+                                    },
+                                    {
+                                      "op": "*",
+                                      "args": [
+                                        {
+                                          "op": "+",
+                                          "args": [
+                                            {
+                                              "op": "*",
+                                              "args": [
+                                                {"op": "index", "args": ["hA", "i", "j", "kp"]},
+                                                {"op": "index", "args": ["hA", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}
+                                              ]
+                                            },
+                                            "H_NEGLECT2"
+                                          ]
+                                        },
+                                        {
+                                          "op": "*",
+                                          "args": [
+                                            {
+                                              "op": "+",
+                                              "args": [
+                                                {
+                                                  "op": "*",
+                                                  "args": [
+                                                    0.5,
+                                                    {"op": "+", "args": [{"op": "index", "args": ["hB", "i", "j", "kp"]}, {"op": "index", "args": ["hB", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                                  ]
+                                                },
+                                                "H_NEGLECT"
+                                              ]
+                                            },
+                                            {
+                                              "op": "+",
+                                              "args": [
+                                                {
+                                                  "op": "*",
+                                                  "args": [
+                                                    0.5,
+                                                    {"op": "+", "args": [{"op": "index", "args": ["hB", "i", "j", "kp"]}, {"op": "index", "args": ["hB", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                                  ]
+                                                },
+                                                "H_NEGLECT"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "op": "*",
+                                  "args": [
+                                    {
+                                      "op": "+",
+                                      "args": [
+                                        {
+                                          "op": "*",
+                                          "args": [
+                                            0.5,
+                                            {"op": "+", "args": [{"op": "index", "args": ["hB", "i", "j", "kp"]}, {"op": "index", "args": ["hB", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                          ]
+                                        },
+                                        "H_NEGLECT"
+                                      ]
+                                    },
+                                    {
+                                      "op": "*",
+                                      "args": [
+                                        {
+                                          "op": "+",
+                                          "args": [
+                                            {
+                                              "op": "*",
+                                              "args": [
+                                                {"op": "index", "args": ["hB", "i", "j", "kp"]},
+                                                {"op": "index", "args": ["hB", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}
+                                              ]
+                                            },
+                                            "H_NEGLECT2"
+                                          ]
+                                        },
+                                        {
+                                          "op": "*",
+                                          "args": [
+                                            {
+                                              "op": "+",
+                                              "args": [
+                                                {
+                                                  "op": "*",
+                                                  "args": [
+                                                    0.5,
+                                                    {"op": "+", "args": [{"op": "index", "args": ["hA", "i", "j", "kp"]}, {"op": "index", "args": ["hA", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                                  ]
+                                                },
+                                                "H_NEGLECT"
+                                              ]
+                                            },
+                                            {
+                                              "op": "+",
+                                              "args": [
+                                                {
+                                                  "op": "*",
+                                                  "args": [
+                                                    0.5,
+                                                    {"op": "+", "args": [{"op": "index", "args": ["hA", "i", "j", "kp"]}, {"op": "index", "args": ["hA", "i", "j", {"op": "min", "args": [{"op": "max", "args": [{"op": "-", "args": ["kp", 1]}, 1]}, "N_K"]}]}]}
+                                                  ]
+                                                },
+                                                "H_NEGLECT"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {"op": "const", "args": [], "value": 0.0, "units": "1/s^2"},
+          {"op": "const", "args": [], "value": 0.0, "units": "1/s^2"}
+        ]
+      }
+    },
+    "mom6_thdiff_face_sfn_raw": {
+      "description": "The raw FGNV streamfunction of one face (MOM_thickness_diffuse.F90:1150-1166): Sfn_raw(K) = -(KH(K)*dy)*slope(K) at interior interface K = 2..nz with the bottom-avoidance rescaling of the near-bottom interface excursions: for a positive raw value the streamfunction is zeroed when the left interface K sits below the right cell's bottom and rescaled by (eA(K) - eB(nz+1))/((eA(K) - eA(K+1)) + DZ_NEGLECT) when the right bottom lies between the left interfaces; the mirror branches apply for a negative raw value; zero at the kp = 1 and kp = nz+1 boundaries. Scalar free names: DZ_NEGLECT.",
+      "params": ["KH", "slope", "dy", "eA", "eB"],
+      "body": {
+        "op": "makearray",
+        "args": [],
+        "regions": [
+          [[1, "N_I"], [1, "N_J"], [2, "N_K"]],
+          [[1, "N_I"], [1, "N_J"], [1, 1]],
+          [[1, "N_I"], [1, "N_J"], [{"op": "+", "args": ["N_K", 1]}, {"op": "+", "args": ["N_K", 1]}]]
+        ],
+        "values": [
+          {
+            "op": "faq",
+            "output_idx": ["i", "j", "kp"],
+            "args": ["KH", "slope", "dy", "eA", "eB"],
+            "ranges": {
+              "i": [1, "N_I"],
+              "j": [1, "N_J"],
+              "kp": [2, "N_K"]
+            },
+            "expr": {
+              "op": "*",
+              "args": [
+                {
+                  "op": "-",
+                  "args": [
+                    {
+                      "op": "*",
+                      "args": [
+                        {"op": "*", "args": [{"op": "index", "args": ["KH", "i", "j", "kp"]}, {"op": "index", "args": ["dy", "i", "j"]}]},
+                        {"op": "index", "args": ["slope", "i", "j", "kp"]}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "op": "ifelse",
+                  "args": [
+                    {
+                      "op": ">",
+                      "args": [
+                        {
+                          "op": "-",
+                          "args": [
+                            {
+                              "op": "*",
+                              "args": [
+                                {"op": "*", "args": [{"op": "index", "args": ["KH", "i", "j", "kp"]}, {"op": "index", "args": ["dy", "i", "j"]}]},
+                                {"op": "index", "args": ["slope", "i", "j", "kp"]}
+                              ]
+                            }
+                          ]
+                        },
+                        0.0
+                      ]
+                    },
+                    {
+                      "op": "ifelse",
+                      "args": [
+                        {
+                          "op": "<",
+                          "args": [
+                            {"op": "index", "args": ["eA", "i", "j", "kp"]},
+                            {"op": "index", "args": ["eB", "i", "j", {"op": "+", "args": ["N_K", 1]}]}
+                          ]
+                        },
+                        0.0,
+                        {
+                          "op": "ifelse",
+                          "args": [
+                            {
+                              "op": ">",
+                              "args": [
+                                {"op": "index", "args": ["eB", "i", "j", {"op": "+", "args": ["N_K", 1]}]},
+                                {"op": "index", "args": ["eA", "i", "j", {"op": "+", "args": ["kp", 1]}]}
+                              ]
+                            },
+                            {
+                              "op": "/",
+                              "args": [
+                                {
+                                  "op": "-",
+                                  "args": [
+                                    {"op": "index", "args": ["eA", "i", "j", "kp"]},
+                                    {"op": "index", "args": ["eB", "i", "j", {"op": "+", "args": ["N_K", 1]}]}
+                                  ]
+                                },
+                                {
+                                  "op": "+",
+                                  "args": [
+                                    {
+                                      "op": "-",
+                                      "args": [
+                                        {"op": "index", "args": ["eA", "i", "j", "kp"]},
+                                        {"op": "index", "args": ["eA", "i", "j", {"op": "+", "args": ["kp", 1]}]}
+                                      ]
+                                    },
+                                    "DZ_NEGLECT"
+                                  ]
+                                }
+                              ]
+                            },
+                            1.0
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "op": "ifelse",
+                      "args": [
+                        {
+                          "op": "<",
+                          "args": [
+                            {"op": "index", "args": ["eB", "i", "j", "kp"]},
+                            {"op": "index", "args": ["eA", "i", "j", {"op": "+", "args": ["N_K", 1]}]}
+                          ]
+                        },
+                        0.0,
+                        {
+                          "op": "ifelse",
+                          "args": [
+                            {
+                              "op": ">",
+                              "args": [
+                                {"op": "index", "args": ["eA", "i", "j", {"op": "+", "args": ["N_K", 1]}]},
+                                {"op": "index", "args": ["eB", "i", "j", {"op": "+", "args": ["kp", 1]}]}
+                              ]
+                            },
+                            {
+                              "op": "/",
+                              "args": [
+                                {
+                                  "op": "-",
+                                  "args": [
+                                    {"op": "index", "args": ["eB", "i", "j", "kp"]},
+                                    {"op": "index", "args": ["eA", "i", "j", {"op": "+", "args": ["N_K", 1]}]}
+                                  ]
+                                },
+                                {
+                                  "op": "+",
+                                  "args": [
+                                    {
+                                      "op": "-",
+                                      "args": [
+                                        {"op": "index", "args": ["eB", "i", "j", "kp"]},
+                                        {"op": "index", "args": ["eB", "i", "j", {"op": "+", "args": ["kp", 1]}]}
+                                      ]
+                                    },
+                                    "DZ_NEGLECT"
+                                  ]
+                                }
+                              ]
+                            },
+                            1.0
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {"op": "const", "args": [], "value": 0.0, "units": "m^3/s"},
+          {"op": "const", "args": [], "value": 0.0, "units": "m^3/s"}
+        ]
+      }
+    },
+    "mom6_thdiff_face_ratio": {
+      "description": "The slope-squared ratio ratio(K) = slope(K)^2 * I_SLOPE_MAX2 of the limiting chain (MOM_thickness_diffuse.F90:1140-1141) at interior interface K = 2..nz, zero at the kp = 1 and kp = nz+1 boundaries. Scalar free name: I_SLOPE_MAX2.",
+      "params": ["slope"],
+      "body": {
+        "op": "makearray",
+        "args": [],
+        "regions": [
+          [[1, "N_I"], [1, "N_J"], [2, "N_K"]],
+          [[1, "N_I"], [1, "N_J"], [1, 1]],
+          [[1, "N_I"], [1, "N_J"], [{"op": "+", "args": ["N_K", 1]}, {"op": "+", "args": ["N_K", 1]}]]
+        ],
+        "values": [
+          {
+            "op": "faq",
+            "output_idx": ["i", "j", "kp"],
+            "args": ["slope"],
+            "ranges": {
+              "i": [1, "N_I"],
+              "j": [1, "N_J"],
+              "kp": [2, "N_K"]
+            },
+            "expr": {
+              "op": "*",
+              "args": [
+                {"op": "^", "args": [{"op": "index", "args": ["slope", "i", "j", "kp"]}, 2]},
+                "I_SLOPE_MAX2"
+              ]
+            }
+          },
+          {"op": "const", "args": [], "value": 0.0, "units": "1"},
+          {"op": "const", "args": [], "value": 0.0, "units": "1"}
+        ]
+      }
+    },
+    "mom6_thdiff_avail_hv": {
+      "description": "The per-layer available thickness hv(k) = max(0.25/dt*areaT*(h(k) - ANGSTROM), 0) of one cell (MOM_thickness_diffuse.F90:1252-1254, h_avail_cell): the thickness that can leave the layer in one step under the volume-flux limits. Scalar free names: dt, ANGSTROM.",
+      "params": ["h", "areaT"],
+      "body": {
+        "op": "max",
+        "args": [
+          {
+            "op": "*",
+            "args": [
+              {"op": "*", "args": [{"op": "/", "args": [0.25, "dt"]}, "areaT"]},
+              {"op": "-", "args": ["h", "ANGSTROM"]}
+            ]
+          },
+          0.0
+        ]
+      }
+    },
+    "mom6_thdiff_avail_rsum": {
+      "description": "The cumulative available thickness rsum(kp) = sum over layers l < kp of hv(l) of one cell (MOM_thickness_diffuse.F90:1255-1257): the interface-availability prefix sum that bounds the cumulative streamfunction below the interface. The reduce-over-layers-with-filter form is the ESD prefix-sum pattern (mom6_ale_prefix_iface), bit-identical to the Fortran's triangular accumulation.",
+      "params": ["hv"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j", "kp"],
+        "reduce": "+",
+        "args": ["hv"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "kp": [1, {"op": "+", "args": ["N_K", 1]}],
+          "l": [1, "N_K"]
+        },
+        "filter": {"op": "<", "args": ["l", "kp"]},
+        "expr": {"op": "index", "args": ["hv", "i", "j", "l"]}
+      }
+    },
+    "mom6_thdiff_avail_frac": {
+      "description": "The layer fraction frac(k) of one cell (MOM_thickness_diffuse.F90:1258-1261): frac(1) = 1 unconditionally and frac(k) = hv(k)/rsum(k+1) when hv(k) > 0, else 0 (h_frac).",
+      "params": ["hv", "rsum"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j", "k"],
+        "args": ["hv", "rsum"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "k": [1, "N_K"]
+        },
+        "expr": {
+          "op": "ifelse",
+          "args": [
+            {"op": "<=", "args": ["k", 1]},
+            1.0,
+            {
+              "op": "ifelse",
+              "args": [
+                {"op": ">", "args": [{"op": "index", "args": ["hv", "i", "j", "k"]}, 0.0]},
+                {
+                  "op": "/",
+                  "args": [
+                    {"op": "index", "args": ["hv", "i", "j", "k"]},
+                    {"op": "index", "args": ["rsum", "i", "j", {"op": "+", "args": ["k", 1]}]}
+                  ]
+                },
+                0.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mom6_thdiff_face_uhD": {
+      "description": "The layer volume flux uhD(k) of one face from the running cumulative streamfunction R (the K = nz..2 limiting chain of MOM_thickness_diffuse.F90:1270-1295 reversed onto the ascending index): uhD(k) = R(nz+2-k) - R(nz+1-k) for k >= 2 and the layer-1 return flow uhD(1) = -R(nz) (uhD(1) = -sfn_x(2) of the Fortran), where R(m) = sfn_x(nz+2-m).",
+      "params": ["R"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j", "k"],
+        "args": ["R"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "k": [1, "N_K"]
+        },
+        "expr": {
+          "op": "ifelse",
+          "args": [
+            {"op": "<=", "args": ["k", 1]},
+            {"op": "-", "args": [{"op": "index", "args": ["R", "i", "j", "N_K"]}]},
+            {
+              "op": "-",
+              "args": [
+                {"op": "index", "args": ["R", "i", "j", {"op": "-", "args": [{"op": "+", "args": ["N_K", 2]}, "k"]}]},
+                {"op": "index", "args": ["R", "i", "j", {"op": "-", "args": [{"op": "+", "args": ["N_K", 1]}, "k"]}]}
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mom6_thdiff_face_sfn_x": {
+      "description": "The cumulative streamfunction sfn_x(m) = R(nz+2-m) of one face at interface m = 1..nz+1 (the unwrap of the ascending-index running recurrence R onto the Fortran's descending sfn_x).",
+      "params": ["R"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j", "kp"],
+        "args": ["R"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "kp": [1, {"op": "+", "args": ["N_K", 1]}]
+        },
+        "expr": {
+          "op": "index",
+          "args": ["R", "i", "j", {"op": "-", "args": [{"op": "+", "args": ["N_K", 2]}, "kp"]}]
+        }
+      }
+    },
+    "mom6_thdiff_face_fgnv_res": {
+      "description": "The FGNV streamfunction-solve residual of one face at interior interface K = 2..nz (the streamfn_solver tridiagonal identity evaluated at the dumped post-solve Sfn_unlim): c2_dz(K-1)*(Sfn(K-1) - Sfn(K)) + c2_dz(K)*(Sfn(K+1) - Sfn(K)) - dzN2(K)*(Sfn(K) - (1 + FGNV_SCALE)*Sfn_raw(K)), with Sfn(1) = Sfn(nz+1) = 0; zero at the kp = 1 and kp = nz+1 boundaries. Scalar free name: FGNV_SCALE.",
+      "params": ["c2_dz", "dzN2", "Sfn_raw", "Sfn_unlim"],
+      "body": {
+        "op": "makearray",
+        "args": [],
+        "regions": [
+          [[1, "N_I"], [1, "N_J"], [2, "N_K"]],
+          [[1, "N_I"], [1, "N_J"], [1, 1]],
+          [[1, "N_I"], [1, "N_J"], [{"op": "+", "args": ["N_K", 1]}, {"op": "+", "args": ["N_K", 1]}]]
+        ],
+        "values": [
+          {
+            "op": "faq",
+            "output_idx": ["i", "j", "kp"],
+            "args": ["c2_dz", "dzN2", "Sfn_raw", "Sfn_unlim"],
+            "ranges": {
+              "i": [1, "N_I"],
+              "j": [1, "N_J"],
+              "kp": [2, "N_K"]
+            },
+            "expr": {
+              "op": "-",
+              "args": [
+                {
+                  "op": "+",
+                  "args": [
+                    {
+                      "op": "*",
+                      "args": [
+                        {"op": "index", "args": ["c2_dz", "i", "j", {"op": "-", "args": ["kp", 1]}]},
+                        {
+                          "op": "-",
+                          "args": [
+                            {"op": "index", "args": ["Sfn_unlim", "i", "j", {"op": "-", "args": ["kp", 1]}]},
+                            {"op": "index", "args": ["Sfn_unlim", "i", "j", "kp"]}
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "op": "*",
+                      "args": [
+                        {"op": "index", "args": ["c2_dz", "i", "j", "kp"]},
+                        {
+                          "op": "-",
+                          "args": [
+                            {"op": "index", "args": ["Sfn_unlim", "i", "j", {"op": "+", "args": ["kp", 1]}]},
+                            {"op": "index", "args": ["Sfn_unlim", "i", "j", "kp"]}
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "op": "*",
+                  "args": [
+                    {"op": "index", "args": ["dzN2", "i", "j", "kp"]},
+                    {
+                      "op": "-",
+                      "args": [
+                        {"op": "index", "args": ["Sfn_unlim", "i", "j", "kp"]},
+                        {
+                          "op": "*",
+                          "args": [
+                            {"op": "+", "args": [1.0, "FGNV_SCALE"]},
+                            {"op": "index", "args": ["Sfn_raw", "i", "j", "kp"]}
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {"op": "const", "args": [], "value": 0.0, "units": "m^3/s^3"},
+          {"op": "const", "args": [], "value": 0.0, "units": "m^3/s^3"}
+        ]
+      }
+    },
+    "mom6_thdiff_face_work": {
+      "description": "The GM work W = sum over kp = 1..nz of G_EARTH*(sfn_x(kp)*drdkDe(kp) - uhD(kp)*drdiB(kp)*0.25*((eA(kp) + eA(kp+1)) + (eB(kp) + eB(kp+1)))) of one face (MOM_thickness_diffuse.F90:1221-1233): the sfn_x*drdkDe term vanishes at kp = 1 (sfn_x(1) = drdkDe(1) = 0), so the single sum reproduces the Fortran's K = 2..nz loop plus the separate k = 1 term exactly. Scalar free name: G_EARTH.",
+      "params": ["sfn_x", "uhD", "drdiB", "drdkDe", "eA", "eB"],
+      "body": {
+        "op": "faq",
+        "output_idx": ["i", "j"],
+        "reduce": "+",
+        "args": ["sfn_x", "uhD", "drdiB", "drdkDe", "eA", "eB"],
+        "ranges": {
+          "i": [1, "N_I"],
+          "j": [1, "N_J"],
+          "kp": [1, "N_K"]
+        },
+        "expr": {
+          "op": "*",
+          "args": [
+            "G_EARTH",
+            {
+              "op": "-",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    {"op": "index", "args": ["sfn_x", "i", "j", "kp"]},
+                    {"op": "index", "args": ["drdkDe", "i", "j", "kp"]}
+                  ]
+                },
+                {
+                  "op": "*",
+                  "args": [
+                    {
+                      "op": "*",
+                      "args": [
+                        {"op": "*", "args": [{"op": "index", "args": ["uhD", "i", "j", "kp"]}, {"op": "index", "args": ["drdiB", "i", "j", "kp"]}]},
+                        0.25
+                      ]
+                    },
+                    {
+                      "op": "+",
+                      "args": [
+                        {
+                          "op": "+",
+                          "args": [
+                            {"op": "index", "args": ["eA", "i", "j", "kp"]},
+                            {"op": "index", "args": ["eA", "i", "j", {"op": "+", "args": ["kp", 1]}]}
+                          ]
+                        },
+                        {
+                          "op": "+",
+                          "args": [
+                            {"op": "index", "args": ["eB", "i", "j", "kp"]},
+                            {"op": "index", "args": ["eB", "i", "j", {"op": "+", "args": ["kp", 1]}]}
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mom6_meke_kh_here": {
+      "description": "The face diffusivity of the MEKE kh_flux block (MOM_MEKE.F90:715-726): Kh_here = KHMEKE_FAC*0.5*(Kh_diff_a + Kh_diff_b) CFL-limited to 0.25/Inv_Kh_max with Inv_Kh_max = 2*dt*(dyIdx*max(IareaT_a, IareaT_b)) when the CFL is exceeded (MEKE_KH = MEKE_K4 = -1 makes the max(0, MEKE_KH) contribution zero). Scalar free names: KHMEKE_FAC, dt.",
+      "params": ["Kh_diff_a", "Kh_diff_b", "IareaT_a", "IareaT_b", "dyIdx"],
+      "body": {
+        "op": "ifelse",
+        "args": [
+          {
+            "op": ">",
+            "args": [
+              {
+                "op": "*",
+                "args": [
+                  {"op": "*", "args": [{"op": "*", "args": ["KHMEKE_FAC", 0.5]}, {"op": "+", "args": ["Kh_diff_a", "Kh_diff_b"]}]},
+                  {
+                    "op": "*",
+                    "args": [
+                      2.0,
+                      {
+                        "op": "*",
+                        "args": [
+                          "dt",
+                          {"op": "*", "args": ["dyIdx", {"op": "max", "args": ["IareaT_a", "IareaT_b"]}]}
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              0.25
+            ]
+          },
+          {
+            "op": "/",
+            "args": [
+              0.25,
+              {
+                "op": "*",
+                "args": [
+                  2.0,
+                  {
+                    "op": "*",
+                    "args": [
+                      "dt",
+                      {"op": "*", "args": ["dyIdx", {"op": "max", "args": ["IareaT_a", "IareaT_b"]}]}
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {"op": "*", "args": [{"op": "*", "args": ["KHMEKE_FAC", 0.5]}, {"op": "+", "args": ["Kh_diff_a", "Kh_diff_b"]}]}
+        ]
+      }
+    },
+    "mom6_meke_face_flux": {
+      "description": "The MEKE face flux of the kh_flux block (MOM_MEKE.F90:727-766): the harmonic-mass diffusion flux kh*dyIdx*(2*ma*mb/(ma + mb + mass_neglect))*(MEKE_a - MEKE_b) plus the upwind barotropic advection baroH*MEKE_upwind*advFac (upwind cell a for baroH > 0, cell b for baroH < 0, nothing for baroH = 0) with advFac = ADVECTION_FACTOR/dt. Scalar free names: mass_neglect, advFac.",
+      "params": ["kh", "dyIdx", "ma", "mb", "meke_a", "meke_b", "baroH"],
+      "body": {
+        "op": "+",
+        "args": [
+          {
+            "op": "*",
+            "args": [
+              {
+                "op": "*",
+                "args": [
+                  {"op": "*", "args": ["kh", "dyIdx"]},
+                  {
+                    "op": "/",
+                    "args": [
+                      {"op": "*", "args": [{"op": "*", "args": [2.0, "ma"]}, "mb"]},
+                      {"op": "+", "args": [{"op": "+", "args": ["ma", "mb"]}, "mass_neglect"]}
+                    ]
+                  }
+                ]
+              },
+              {"op": "-", "args": ["meke_a", "meke_b"]}
+            ]
+          },
+          {
+            "op": "ifelse",
+            "args": [
+              {"op": ">", "args": ["baroH", 0.0]},
+              {"op": "*", "args": [{"op": "*", "args": ["baroH", "meke_a"]}, "advFac"]},
+              {
+                "op": "ifelse",
+                "args": [
+                  {"op": "<", "args": ["baroH", 0.0]},
+                  {"op": "*", "args": [{"op": "*", "args": ["baroH", "meke_b"]}, "advFac"]},
+                  0.0
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

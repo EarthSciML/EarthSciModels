@@ -1,0 +1,4460 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "mom6_set_diffusivity",
+  "description": "Stage-2 implementation of the MOM6 interior diffusivity assembly (MOM6 dev/ncar_260909 @301879336, fork stage1/EqESM-cesm-mom6 branch instrument/mom6-dumps; run configuration C_JRA_t62_mom6_sd_inst: USE_LMD94 (NU_ZERO=0.0025, RI_ZERO=0.5, N_SMOOTH_RI=1, PRANDTL_CVMIX_SHEAR=1), USE_CVMIX_TIDAL (SIMMONS: MU_ITIDES=0.2, GAMMA_ITIDES=0.3333, INT_TIDE_DECAY_SCALE=500, TIDAL_MAX_COEF=50e-4, PRANDTL_TIDAL=1), USE_CVMIX_DDIFF (DIFF_CONV_TYPE=MC76: STRAT_PARAM_MAX=2.55, KAPPA_DDIFF_S=1e-4, DDIFF_EXP1=1, DDIFF_EXP2=3, MOL_DIFF=1.5e-6, KAPPA_DDIFF_PARAM1=0.909, PARAM2=4.6, PARAM3=-0.54), HORIZ_VARYING_BACKGROUND=True (BCKGRND_VDC_EQ=1e-6, BCKGRND_VDC_PSIM=1.3e-5, BCKGRND_VDC1=1.6e-5, PRANDTL_BKGND=10, KV=1e-6) and KPP_IS_ADDITIVE=False; the BBL diffusivity Kd_BBL is data (its add_LOTW_BBL_diffusivity law is not part of this component), and KD/KD_ADD are unused by this configuration). Five models pin the five dump boundaries of the instrumented run (stage1/dumps/mom6/mom6_{shear,tidal,ddiff,setdiff,kpp}.csv, 156 traced column-steps; every traced column is at lat ~ -69.5 S, so the horizontal background profile is evaluated at a single latitude): LMD94Shear reproduces calculate_CVMix_shear (MOM_CVMix_shear.F90:139-198: Ri_orig = max(0,N2)/max(S2,1e-10), the N_SMOOTH_RI=1 1-2-1 smoothing as the closed-form geometric series, and the LMD94 law of cvmix_coeffs_shear_low cvmix_shear.F90:414-423, Kv = PRANDTL_CVMIX_SHEAR*Kd); TidalMixing reproduces the SIMMONS branch of calculate_CVMix_tidal (MOM_tidal_mixing.F90:795-876: the vertical deposition function of cvmix_compute_vert_dep as the exp(-z/500) taper normalized by its whole-column trapezoid integral, the Simmons coefficient SimmonsCoeff = Gamma*(Mu*tidal_qe/rho_fw)/Gamma with rho_fw = 1000 kg m-3, the tidal diffusivity Kd_tidal = min(SimmonsCoeff*vert_dep/N2_int, TIDAL_MAX_COEF) where N2_int > 0 else 0 with depth_cutoff = 0 applying everywhere, and Kv_tidal = PRANDTL_TIDAL*Kd_tidal); DdiffCoeffs reproduces cvmix_coeffs_ddiff_low (cvmix_ddiff.F90:351-435: R_rho = alpha_dT/beta_dS by the Adcroft rule of reciprocals with the |beta_dS| = 0 and NaN guards, salt fingering for alpha >= beta > 0 with Kd1_S = kappa_s*(1-((R-1)/1.55)^1)^3 and Kd1_T = 0.7*Kd1_S when R < 2.55, and the MC76 diffusive convection for alpha >= beta, alpha < 0 with Kd1_T = MOL_DIFF*0.909*exp(4.6*exp(-0.54*(1/R-1))) and Kd1_S = 0.15*R*Kd1_T for R < 0.5 else (1.85*R-0.85)*Kd1_T; the two branches are mutually exclusive since alpha >= beta with beta > 0 implies alpha > 0, and with alpha < 0 implies beta <= alpha < 0); SetDiffusivitySum reproduces the set_diffusivity aggregation (MOM_set_diffusivity.F90:476-510 and MOM_bkgnd_mixing.F90 calculate_bkgnd_mixing HORIZ_VARYING_BACKGROUND branch :387-431: the Danabasoglu et al. 2012 latitude profile Kd_bkgnd = ((BCKGRND_VDC_EQ + PSIM*exp(-(0.4*(lat-28.9))^2)) + PSIM*exp(-(0.4*(lat+28.9))^2)) + BCKGRND_VDC1 (or * (lat/10)^2 for |lat| <= 10; the Banda Sea overrides are outside the traced latitude band and omitted), the interface sum Kd_int with Kd_int(1) = Kd_shear(1) and Kd_int(nz) = 0, the layer average Kd_lay(k) = Kd_bkgnd + 0.5*(Kd_shear(k)+Kd_shear(k+1)) + 0.5*(Kd_tidal(k)+Kd_tidal(k+1)) + 0.5*(Kd_BBL(k)+Kd_BBL(k+1)) for k >= 2 only (the BBL loop starts at K = ke, so layer 1 carries no BBL term), the slow viscosity Kv_slow = KV + PRANDTL_BKGND*Kd_bkgnd + Kv_tidal at ALL interfaces including K = 1 and K = nz, and the KPP-input boundary Kt_in = Kd_int + Kd1_T, Ks_in = Kd_int + Kd1_S, Kv_in = Kv_shear + Kv_slow (MOM_diabatic_driver.F90:1504-1523)); KPPReplacement reproduces the KPP_IS_ADDITIVE=False update (cvmix_kpp.F90:1023-1038 via the kpp_override_nonzero template of ./mom6_kpp_templates.esm: where the KPP value is nonzero it replaces the incoming interior value, else the incoming is kept), with the pre-override KPP values Kd_heat/Kd_salt/Kv and the incoming Kt_in/Ks_in/Kv_in as data. The scheme inputs N2/S2 (the CVMix shear's own stratification and shear), N2_int (the find_N2 interface buoyancy frequency, shared with the set_diffusivity dump), the layer heights dz (the integral measure of ./mom6_column_discretization.esm; equal to the layer thicknesses h: min_thickness = 0.001 never binds in the traced columns), the tidal energy input tidal_qe (the Gamma-scaled value CS%tidal_qe_2d as passed to CVMix), the ddiff stratification differences alpha_dT/beta_dS [kg m-3] (the MOM_CVMix_ddiff.F90:224-227 interface differences -drho_dT*dT and drho_dS*dS, k = 1 uses the surface layer twice so dT(1) = dS(1) = 0), the latitude lat, and the BBL diffusivity Kd_BBL are all traced data. The Ri smoothing is expressed as an faq reduction over the 1-2-1 recurrence closed form Ri_sm(k) = 0.25^(k-2)*Ri_orig(2) + sum_{j=3..k} 0.25^(k-j)*(0.5*Ri_orig(j) + 0.25*Ri_orig(j+1)) for k >= 3, Ri_sm(k) = Ri_orig(k) for k <= 2, with the tail copy Ri_sm(nz) = Ri_sm(ke) as a makearray region; the tidal normalization is the whole-column ESD integral denom = integral(0.5*(e(k)+e(k+1)), z_sfc -> z_top) of the interface taper e(K) = exp(depth(K)/500) with e(1) = e(nz) = 0 (algebraically the CVMix trapezoid sum of exp(-zw/500)*(zt(k-1)-zt(k)) over interfaces 2..ke, since zt(k-1)-zt(k) = 0.5*(dz(k-1)+dz(k))), lowered by the integral_lev_whole import of ./mom6_column_discretization.esm. All powers that gfortran evaluates as repeated multiplication (the **2 and **3 of the LMD94 and ddiff laws and the (lat/10)^2 and (0.4*(lat+/-28.9))^2 background squares) are spelled as multiplications; the SimmonsCoeff Gamma dance keeps the Fortran operation order. Pins (rel 1e-12, one row per model, see the test descriptions for the selection rules): mom6_shear.csv (4, 78, 18000) for Ri_orig/Ri_sm/Kd_shear/Kv_shear (the surface Ri = 0 maximum, the Ri >= RI_ZERO cutoff, the shallowest 0 < Ri_sm < 0.5 formula interior, the deep zero branch, the nz copy); mom6_tidal.csv (4, 78, 3600) for SimmonsCoeff/vert_dep/Kd_tidal/Kv_tidal (the only TIDAL_MAX_COEF cap hit of the traces at interface 25, the taper endpoints and deep stretch); mom6_ddiff.csv (3, 78, 3600) for R_rho/Kd1_S/Kd1_T (the |beta_dS| = 0 guard at layer 1, salt fingering at layer 2, the fingering cutoff R = 3.82 at layer 75, the both-negative excluded layer 24, the MC76 sub-branches at layers 4/27/36 and the Kd1(nz) = 0 tail); mom6_setdiff.csv (4, 78, 3600) for Kd_lay/Kd_int/Kv_slow and the KPP-input cross-boundary Kt_in/Ks_in/Kv_in (expected from mom6_kpp.csv at the same key); mom6_kpp.csv (3, 78, 3600) for the Kt_out/Ks_out/Kv_out replacement (KPP-active interfaces 2-3 and the pass-through at 76). Unpinned (never exercised by the 156 traced columns; see README-mom6.md and validate_mom6_setdiff.py): the Ri < 0 unstable branch of the LMD94 law (Ri >= 0 by construction), any N2_int <= 0 tidal interface (Kd_tidal = 0 branch; none in the traces), the Banda Sea background overrides (outside the traced latitude band), and the add_LOTW_BBL_diffusivity BBL law itself (Kd_BBL is data).",
+  "tags": [
+   "eqesm:stage2",
+   "ocean",
+   "mom6",
+   "mixing"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "MOM6 (Modular Ocean Model 6), ESCOMP/CESM components/mom (dev/ncar_260909; instrumented fork stage1/EqESM-cesm-mom6 branch instrument/mom6-dumps, reference run C_JRA_t62_mom6_inst) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ]
+ },
+ "models": {
+  "LMD94Shear": {
+   "expression_template_imports": [
+    {
+     "ref": "./mom6_column_discretization.esm"
+    }
+   ],
+   "variables": {
+    "N2": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "s^-2",
+     "default": 0.0,
+     "description": "Buoyancy frequency squared at interfaces from calculate_CVMix_shear (MOM_CVMix_shear.F90:139-152; N2 = GoRho*(rho_k - rho_km1)/dz_int, can be negative); the K = nz entry is a copy of the K = ke value."
+    },
+    "S2": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "s^-2",
+     "default": 0.0,
+     "description": "Shear squared at interfaces (S2 = US%L_to_Z^2*((dU)^2+(dV)^2)/dz_int^2); the K = nz entry is a copy of the K = ke value."
+    },
+    "NU_ZERO": {
+     "type": "parameter",
+     "units": "m^2 s^-1",
+     "default": 0.0025,
+     "description": "LMD94 leading coefficient (NU_ZERO = 0.0025)."
+    },
+    "RI_ZERO": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.5,
+     "description": "LMD94 critical Richardson number (RI_ZERO = 0.5)."
+    },
+    "PRANDTL_SHEAR": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0,
+     "description": "Shear-mixing Prandtl number (PRANDTL_CVMIX_SHEAR = 1)."
+    },
+    "S2_MIN": {
+     "type": "parameter",
+     "units": "s^-2",
+     "default": 1e-10,
+     "description": "The Richardson-number denominator floor (the max(S2, 1e-10) of the Ri law)."
+    },
+    "Ri_orig": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "1",
+     "description": "Gradient Richardson number max(0,N2)/max(S2,1e-10) before the 1-2-1 smoothing."
+    },
+    "ri_sm_partial": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "1",
+     "description": "The smoothing sum sum_{j=3..k} 0.25^(k-j)*(0.5*Ri_orig(j) + 0.25*Ri_orig(j+1)) of the closed-form 1-2-1 recurrence (N_SMOOTH_RI = 1), as an faq reduction."
+    },
+    "Ri_sm_layer": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "1",
+     "description": "Smoothed Richardson number on layers: Ri_orig for k <= 2, else ri_sm_partial + 0.25^(k-2)*Ri_orig(2)."
+    },
+    "Ri_sm": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "1",
+     "description": "Smoothed Richardson number at interfaces with the K = nz copy of the K = ke value."
+    },
+    "ri_sq": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "1",
+     "description": "The squared ratio (Ri_sm/RI_ZERO)^2 of the LMD94 law, as a multiplication (gfortran x**2)."
+    },
+    "Kd_shear": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "LMD94 shear diffusivity: nu0*(1-(Ri/Ri0)^2)^3 for 0 <= Ri < Ri0, nu0 for Ri < 0 (never: Ri >= 0 by construction), 0 for Ri >= Ri0."
+    },
+    "Kv_shear": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "Shear viscosity PRANDTL_CVMIX_SHEAR*Kd_shear."
+    }
+   },
+   "equations": [
+    {
+     "lhs": "Ri_orig",
+     "rhs": {
+      "op": "/",
+      "args": [
+       {
+        "op": "max",
+        "args": [
+         "N2",
+         0.0
+        ]
+       },
+       {
+        "op": "max",
+        "args": [
+         "S2",
+         "S2_MIN"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "ri_sm_partial",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "k"
+      ],
+      "reduce": "+",
+      "ranges": {
+       "k": {
+        "from": "layer"
+       },
+       "j": {
+        "from": "layer"
+       }
+      },
+      "args": [
+       "Ri_orig"
+      ],
+      "filter": {
+       "op": "and",
+       "args": [
+        {
+         "op": ">=",
+         "args": [
+          "j",
+          3
+         ]
+        },
+        {
+         "op": "<=",
+         "args": [
+          "j",
+          "k"
+         ]
+        }
+       ]
+      },
+      "expr": {
+       "op": "*",
+       "args": [
+        {
+         "op": "pow",
+         "args": [
+          {
+           "op": "const",
+           "args": [],
+           "value": 0.25,
+           "units": "1"
+          },
+          {
+           "op": "-",
+           "args": [
+            "k",
+            "j"
+           ]
+          }
+         ]
+        },
+        {
+         "op": "+",
+         "args": [
+          {
+           "op": "*",
+           "args": [
+            0.5,
+            {
+             "op": "index",
+             "args": [
+              "Ri_orig",
+              "j"
+             ]
+            }
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            0.25,
+            {
+             "op": "index",
+             "args": [
+              "Ri_orig",
+              {
+               "op": "+",
+               "args": [
+                "j",
+                1
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "Ri_sm_layer",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "k"
+      ],
+      "ranges": {
+       "k": {
+        "from": "layer"
+       }
+      },
+      "args": [
+       "ri_sm_partial",
+       "Ri_orig"
+      ],
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "<=",
+         "args": [
+          "k",
+          2
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "Ri_orig",
+          "k"
+         ]
+        },
+        {
+         "op": "+",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "ri_sm_partial",
+            "k"
+           ]
+          },
+          {
+           "op": "*",
+           "args": [
+            {
+             "op": "pow",
+             "args": [
+              {
+               "op": "const",
+               "args": [],
+               "value": 0.25,
+               "units": "1"
+              },
+              {
+               "op": "-",
+               "args": [
+                "k",
+                2
+               ]
+              }
+             ]
+            },
+            {
+             "op": "index",
+             "args": [
+              "Ri_orig",
+              2
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "Ri_sm",
+     "rhs": {
+      "op": "makearray",
+      "args": [],
+      "regions": [
+       [
+        [
+         1,
+         "N_LAYER"
+        ]
+       ],
+       [
+        [
+         "N_IFACE",
+         "N_IFACE"
+        ]
+       ]
+      ],
+      "values": [
+       "Ri_sm_layer",
+       {
+        "op": "index",
+        "args": [
+         "Ri_sm_layer",
+         "N_LAYER"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "ri_sq",
+     "rhs": {
+      "op": "*",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         "Ri_sm",
+         "RI_ZERO"
+        ]
+       },
+       {
+        "op": "/",
+        "args": [
+         "Ri_sm",
+         "RI_ZERO"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Kd_shear",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "<",
+        "args": [
+         "Ri_sm",
+         0.0
+        ]
+       },
+       "NU_ZERO",
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": "<",
+          "args": [
+           "Ri_sm",
+           "RI_ZERO"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "NU_ZERO",
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               1.0,
+               "ri_sq"
+              ]
+             },
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 1.0,
+                 "ri_sq"
+                ]
+               },
+               {
+                "op": "-",
+                "args": [
+                 1.0,
+                 "ri_sq"
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         0.0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Kv_shear",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "PRANDTL_SHEAR",
+       "Kd_shear"
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "cell478_step18000",
+     "description": "Pinned from mom6_shear.csv row (gi, gj, tod) = (4, 78, 18000), the traced row with the most shear-active interfaces (22 of 76 with Kd_shear > 0). N2/S2 at all 76 interfaces (the K = 76 entries are the copies of the K = 75 values). Ri_orig and Ri_sm are pinned at interfaces 2, 3, 25, 60, 75, 76 (interface 1 is skipped: N2(1) = 0 by construction, the surface layer is doubled, so Ri(1) = 0 would be a degenerate pin): interface 2 pins Ri_orig = 0.5001 >= RI_ZERO with Ri_sm = Ri_orig = 0.5001 (the cutoff branch Kd_shear = 0, and the k <= 2 identity branch of the smoothing), interface 3 pins the smoothing effect (Ri_sm = 0.25*Ri(2) + 0.5*Ri(3) + 0.25*Ri(4), far below Ri_orig(3)), interfaces 25/60/75 the deep values (60 pins the max(0,N2) branch with negative N2: Ri_orig = 0), and interface 76 pins the Ri_sm(nz) = Ri_sm(ke) makearray copy. Kd_shear is pinned at the same interfaces plus the shallowest 0 < Ri_sm < 0.5 interface (the LMD94 formula interior; interface 56, Kd_shear = 7.7e-6); interface 1 pins the law at its maximum Kd = NU_ZERO*(1-0)^3 = 0.0025, interface 2 the cutoff, and the deep interfaces 25/60/75 the zero branch (Ri_sm >> RI_ZERO). Kv_shear = PRANDTL_CVMIX_SHEAR*Kd_shear pinned at 1, 2, 60, 76. The Ri < 0 unstable branch is dead code (Ri >= 0 by construction) and unpinned.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "parameter_overrides": {
+      "N2": [
+       0.0,
+       3.6504223276950526e-05,
+       4.7056458427825795e-05,
+       0.0006157969655505135,
+       0.0003814260448461542,
+       0.00021288267806287135,
+       0.00016378753494110778,
+       0.00022077928771093233,
+       0.0001901935552323375,
+       0.00013654847827917758,
+       0.00010244513640944422,
+       5.535178303615909e-05,
+       4.918009094639601e-05,
+       4.390719768146205e-05,
+       8.886509397073832e-05,
+       7.290345638093733e-05,
+       6.229389649726348e-06,
+       4.9461225045528595e-06,
+       2.2634649035806152e-05,
+       2.4144052137465062e-05,
+       1.2756318537877161e-05,
+       4.984308996732336e-06,
+       1.3855872555394566e-06,
+       1.625614068624318e-08,
+       1.6997440011781574e-08,
+       1.1444669657187912e-06,
+       4.585235586000678e-06,
+       5.245067212516299e-06,
+       5.994244786408186e-06,
+       6.841441074292222e-06,
+       1.1296527310083688e-05,
+       9.347888752180708e-06,
+       5.836622513360646e-06,
+       4.732609101150492e-06,
+       2.9016694569898476e-06,
+       -7.949675564948229e-09,
+       1.518141054101416e-06,
+       1.6598316388625199e-06,
+       1.517304072279052e-06,
+       2.0645271619281428e-06,
+       1.163351990381628e-06,
+       8.477920980881163e-07,
+       4.676174486217557e-07,
+       7.068007154582409e-07,
+       2.0434340585848757e-06,
+       2.2178838734413747e-06,
+       7.472493201526937e-07,
+       3.133889007453151e-07,
+       2.1853993034986972e-07,
+       2.5410340488054357e-06,
+       3.164093394590703e-06,
+       3.430655523854678e-05,
+       0.0017333525050392054,
+       0.0023570033818490887,
+       0.0019304259175066255,
+       0.001408386750522003,
+       -0.0347178141554322,
+       2.0212203013309054e-06,
+       2.8016391773157626e-06,
+       1.6118504713659928e-06,
+       2.0236722490140195e-06,
+       1.9297829736252396e-06,
+       1.8353531233254355e-06,
+       1.7200477317907155e-06,
+       1.5949232613327065e-06,
+       1.4563263621460463e-06,
+       1.3029071712748466e-06,
+       1.129946716777246e-06,
+       9.31565629663518e-07,
+       7.031589163194667e-07,
+       4.236720300962642e-07,
+       -3.9107090969648876e-07,
+       -3.58191694445704e-07,
+       2.2343867979423377e-06,
+       -1.582953626569101e-06,
+       -1.582953626569101e-06
+      ],
+      "S2": [
+       0.0,
+       7.299967263057493e-05,
+       5.338548052176866e-05,
+       9.395120668712808e-07,
+       1.6537379730264224e-07,
+       1.0199399630002883e-07,
+       1.0027538115997417e-07,
+       8.197279316607512e-08,
+       7.411420305585165e-08,
+       6.737242940571496e-08,
+       4.98638396931071e-08,
+       3.1988939966581086e-08,
+       2.016177839690886e-08,
+       1.2746075652003013e-08,
+       4.728288234868396e-09,
+       5.255657356942605e-10,
+       1.9502426689331643e-10,
+       2.4967715022441863e-10,
+       6.313062429108188e-10,
+       5.078692194740566e-10,
+       2.0605322262102367e-10,
+       1.3179193826580633e-10,
+       5.89781565140166e-10,
+       2.3133346471400797e-11,
+       3.6253053734540496e-11,
+       8.902720930332781e-10,
+       1.5081271624622938e-09,
+       3.3289378747920683e-09,
+       4.6256943458796625e-09,
+       5.004875935334825e-09,
+       4.395570565858236e-09,
+       3.3243404114660044e-09,
+       2.2861489211330552e-09,
+       1.804213399815589e-09,
+       3.125176069960745e-09,
+       1.1927607774455388e-14,
+       3.084408981383981e-09,
+       1.7437787480425689e-09,
+       1.7715634535451663e-09,
+       2.003910266055717e-09,
+       2.366329985555137e-09,
+       2.812521393377969e-09,
+       2.98003941179948e-09,
+       2.959553854209974e-09,
+       2.9684442008415027e-09,
+       1.9233893555748252e-09,
+       3.547152086121947e-09,
+       3.4284150673560836e-10,
+       3.5291545607500984e-10,
+       1.9357873994853232e-09,
+       4.076264010261171e-08,
+       9.167794199173456e-06,
+       0.000541628057784891,
+       0.0035263637655867084,
+       0.07305372048181069,
+       0.005445834316758333,
+       0.019406878432161663,
+       4.627435997257928e-05,
+       3.3455585617362224e-05,
+       3.254116260210336e-05,
+       3.585973886998826e-05,
+       3.583047375230708e-05,
+       3.486885415781484e-05,
+       3.3986688814550574e-05,
+       3.3841533638321686e-05,
+       3.376317513805136e-05,
+       3.36852591905717e-05,
+       3.358483118884378e-05,
+       3.345714672454144e-05,
+       3.329275446984433e-05,
+       3.163805977459944e-05,
+       1.1668424161852536e-09,
+       1.1671457434366835e-09,
+       3.213495355771194e-05,
+       1.2238276191249238e-09,
+       1.2238276191249238e-09
+      ]
+     },
+     "assertions": [
+      {
+       "variable": "Ri_orig",
+       "time": 0.0,
+       "expected": 0.5000600956347471,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Ri_sm",
+       "time": 0.0,
+       "expected": 0.5000600956347471,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Ri_orig",
+       "time": 0.0,
+       "expected": 0.8814467523363001,
+       "coords": {
+        "iface": 3
+       }
+      },
+      {
+       "variable": "Ri_sm",
+       "time": 0.0,
+       "expected": 164.4265836367995,
+       "coords": {
+        "iface": 3
+       }
+      },
+      {
+       "variable": "Ri_orig",
+       "time": 0.0,
+       "expected": 169.97440011781575,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "Ri_sm",
+       "time": 0.0,
+       "expected": 1023.172446650837,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "Ri_orig",
+       "time": 0.0,
+       "expected": 0.04953266393935808,
+       "coords": {
+        "iface": 60
+       }
+      },
+      {
+       "variable": "Ri_sm",
+       "time": 0.0,
+       "expected": 0.057087738436345584,
+       "coords": {
+        "iface": 60
+       }
+      },
+      {
+       "variable": "Ri_orig",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 75
+       }
+      },
+      {
+       "variable": "Ri_sm",
+       "time": 0.0,
+       "expected": 0.009824310193849203,
+       "coords": {
+        "iface": 75
+       }
+      },
+      {
+       "variable": "Ri_orig",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Ri_sm",
+       "time": 0.0,
+       "expected": 0.009824310193849203,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Kd_shear",
+       "time": 0.0,
+       "expected": 0.0025,
+       "coords": {
+        "iface": 1
+       }
+      },
+      {
+       "variable": "Kd_shear",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kd_shear",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 3
+       }
+      },
+      {
+       "variable": "Kd_shear",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "Kd_shear",
+       "time": 0.0,
+       "expected": 0.002403498702747434,
+       "coords": {
+        "iface": 60
+       }
+      },
+      {
+       "variable": "Kd_shear",
+       "time": 0.0,
+       "expected": 0.0024971056055979875,
+       "coords": {
+        "iface": 75
+       }
+      },
+      {
+       "variable": "Kd_shear",
+       "time": 0.0,
+       "expected": 0.0024971056055979875,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Kv_shear",
+       "time": 0.0,
+       "expected": 0.0025,
+       "coords": {
+        "iface": 1
+       }
+      },
+      {
+       "variable": "Kv_shear",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kv_shear",
+       "time": 0.0,
+       "expected": 0.002403498702747434,
+       "coords": {
+        "iface": 60
+       }
+      },
+      {
+       "variable": "Kv_shear",
+       "time": 0.0,
+       "expected": 0.0024971056055979875,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Kd_shear",
+       "time": 0.0,
+       "expected": 7.685918861242909e-06,
+       "coords": {
+        "iface": 56
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "TidalMixing": {
+   "expression_template_imports": [
+    {
+     "ref": "./mom6_column_discretization.esm"
+    }
+   ],
+   "variables": {
+    "tidal_qe": {
+     "type": "parameter",
+     "units": "W m^-2",
+     "default": 0.0,
+     "description": "Tidal energy input as passed to CVMix: the Gamma-scaled value CS%tidal_qe_2d = GAMMA_ITIDES*tidal_energy_flux_2d (W m-2)."
+    },
+    "dz": {
+     "type": "parameter",
+     "shape": [
+      "layer"
+     ],
+     "units": "m",
+     "default": 0.0,
+     "description": "Layer heights (the integral measure of ./mom6_column_discretization.esm; equal to the layer thicknesses h in the traced columns: MIN_THICKNESS = 0.001 never binds)."
+    },
+    "N2_int": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "s^-2",
+     "default": 0.0,
+     "description": "Interface buoyancy frequency squared from find_N2 (shared with the set_diffusivity dump; the K = nz entry is a copy of the K = ke value)."
+    },
+    "unit_layer": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "1",
+     "description": "The unit layer integrand of the depth integral."
+    },
+    "z_sfc": {
+     "type": "unknown",
+     "units": "m",
+     "description": "The surface coordinate (ze[1] = 0), the integral lower bound free name."
+    },
+    "z_top": {
+     "type": "unknown",
+     "units": "m",
+     "description": "The bottom-interface coordinate (ze[N_IFACE]), the whole-column integral upper bound free name."
+    },
+    "depth": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m",
+     "description": "Interface depths below the surface (the exclusive prefix integral of the measure; depth(1) = 0)."
+    },
+    "MU_ITIDES": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.2,
+     "description": "Tidal dissipation efficiency (MU_ITIDES = 0.2)."
+    },
+    "GAMMA_ITIDES": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.3333,
+     "description": "Local dissipation fraction (GAMMA_ITIDES = 0.3333): the CVMix local_mixing_frac, and the factor that the MOM side divides back out of the Simmons coefficient."
+    },
+    "RHO_FW": {
+     "type": "parameter",
+     "units": "kg m^-3",
+     "default": 1000.0,
+     "description": "Fresh-water density (rho_fw = 1000 kg m-3, hard-coded in MOM_tidal_mixing.F90:791)."
+    },
+    "INT_TIDE_DECAY_SCALE": {
+     "type": "parameter",
+     "units": "m",
+     "default": 500.0,
+     "description": "Vertical decay scale of the tidal energy input (INT_TIDE_DECAY_SCALE = 500 m)."
+    },
+    "TIDAL_MAX_COEF": {
+     "type": "parameter",
+     "units": "m^2 s^-1",
+     "default": 0.005,
+     "description": "Tidal diffusivity cap (TIDAL_MAX_COEF = 50e-4 m2 s-1)."
+    },
+    "PRANDTL_TIDAL": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0,
+     "description": "Tidal Prandtl number (PRANDTL_TIDAL = 1)."
+    },
+    "e_iface": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "1",
+     "description": "The unnormalized vertical deposition taper exp(-zw/INT_TIDE_DECAY_SCALE) = exp(depth/INT_TIDE_DECAY_SCALE) at interfaces 2..ke, zero at the endpoints 1 and nz."
+    },
+    "e_mid": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "1",
+     "description": "The layer-centre taper 0.5*(e_iface(k) + e_iface(k+1)): the trapezoid-rule integrand of the normalization."
+    },
+    "denom": {
+     "type": "unknown",
+     "units": "m",
+     "description": "The whole-column integral of the taper, sum_k 0.5*(e(k)+e(k+1))*dz(k), algebraically the CVMix trapezoid sum tot_area = sum_{K=2..ke} e(K)*(zt(K-1)-zt(K)) with zt(K-1)-zt(K) = 0.5*(dz(K-1)+dz(K))."
+    },
+    "vert_dep": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^-1",
+     "description": "The normalized vertical deposition function e_iface/denom (so the trapezoid sum over the column is 1); vert_dep(1) = vert_dep(nz) = 0."
+    },
+    "SimmonsCoeff": {
+     "type": "unknown",
+     "units": "m^3 s^-3",
+     "description": "The Simmons et al. coefficient Gamma*(Mu*tidal_qe/rho_fw)/Gamma (the CVMix call multiplies local_mixing_frac*efficiency*energy_flux/rho and MOM divides the result by Gamma at MOM_tidal_mixing.F90:826; the operation order is kept)."
+    },
+    "Kd_tidal": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "Tidal diffusivity min(SimmonsCoeff*vert_dep/N2_int, TIDAL_MAX_COEF) where N2_int > 0 else 0 (depth_cutoff = 0 applies everywhere)."
+    },
+    "Kv_tidal": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "Tidal viscosity PRANDTL_TIDAL*Kd_tidal."
+    }
+   },
+   "equations": [
+    {
+     "lhs": "unit_layer",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 1.0,
+      "units": "1"
+     }
+    },
+    {
+     "lhs": "z_sfc",
+     "rhs": {
+      "op": "const",
+      "args": [],
+      "value": 0.0,
+      "units": "m"
+     }
+    },
+    {
+     "lhs": "depth",
+     "rhs": {
+      "op": "integral",
+      "args": [
+       "unit_layer"
+      ],
+      "var": "layer",
+      "lower": "z_sfc",
+      "upper": "iface"
+     }
+    },
+    {
+     "lhs": "z_top",
+     "rhs": {
+      "op": "index",
+      "args": [
+       "depth",
+       "N_IFACE"
+      ]
+     }
+    },
+    {
+     "lhs": "e_iface",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "K"
+      ],
+      "ranges": {
+       "K": {
+        "from": "iface"
+       }
+      },
+      "args": [
+       "depth"
+      ],
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "and",
+         "args": [
+          {
+           "op": ">=",
+           "args": [
+            "K",
+            2
+           ]
+          },
+          {
+           "op": "<=",
+           "args": [
+            "K",
+            "N_LAYER"
+           ]
+          }
+         ]
+        },
+        {
+         "op": "exp",
+         "args": [
+          {
+           "op": "/",
+           "args": [
+            {
+             "op": "index",
+             "args": [
+              "depth",
+              "K"
+             ]
+            },
+            "INT_TIDE_DECAY_SCALE"
+           ]
+          }
+         ]
+        },
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "e_mid",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "k"
+      ],
+      "ranges": {
+       "k": {
+        "from": "layer"
+       }
+      },
+      "args": [
+       "e_iface"
+      ],
+      "expr": {
+       "op": "*",
+       "args": [
+        0.5,
+        {
+         "op": "+",
+         "args": [
+          {
+           "op": "index",
+           "args": [
+            "e_iface",
+            "k"
+           ]
+          },
+          {
+           "op": "index",
+           "args": [
+            "e_iface",
+            {
+             "op": "+",
+             "args": [
+              "k",
+              1
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "denom",
+     "rhs": {
+      "op": "integral",
+      "args": [
+       "e_mid"
+      ],
+      "var": "layer",
+      "lower": "z_sfc",
+      "upper": "z_top"
+     }
+    },
+    {
+     "lhs": "vert_dep",
+     "rhs": {
+      "op": "/",
+      "args": [
+       "e_iface",
+       "denom"
+      ]
+     }
+    },
+    {
+     "lhs": "SimmonsCoeff",
+     "rhs": {
+      "op": "/",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "GAMMA_ITIDES",
+         {
+          "op": "/",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "MU_ITIDES",
+             "tidal_qe"
+            ]
+           },
+           "RHO_FW"
+          ]
+         }
+        ]
+       },
+       "GAMMA_ITIDES"
+      ]
+     }
+    },
+    {
+     "lhs": "Kd_tidal",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         "N2_int",
+         0.0
+        ]
+       },
+       {
+        "op": "min",
+        "args": [
+         {
+          "op": "/",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "SimmonsCoeff",
+             "vert_dep"
+            ]
+           },
+           "N2_int"
+          ]
+         },
+         "TIDAL_MAX_COEF"
+        ]
+       },
+       0.0
+      ]
+     }
+    },
+    {
+     "lhs": "Kv_tidal",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "PRANDTL_TIDAL",
+       "Kd_tidal"
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "cell478_step3600",
+     "description": "Pinned from mom6_tidal.csv row (gi, gj, tod) = (4, 78, 3600), which contains the only TIDAL_MAX_COEF cap hit of the 156 traced rows (interface 25: Kd_tidal = 0.005 = 50e-4 exactly, from SimmonsCoeff*vert_dep/N2 with N2 = 1.38e-10 s-2). Inputs: tidal_qe (the Gamma-scaled value 1.28e-4 W m-2), dz from mom6_setdiff.csv at the same key (the tidal csv carries only iFaceHeight), and N2_int from the tidal csv itself. SimmonsCoeff pins the Gamma*(Mu*qe/rho_fw)/Gamma op order. vert_dep is pinned at interfaces 1 and 76 (the zero endpoints), 2 (the shallow taper), 25 (the cap level), 70 and 75 (the deep stretch, where the taper is nearly flat because the deep layers are 0.001 m thick so the interface depths barely change). Kd_tidal at 1, 2, 25, 70, 75, 76 pins the N2 > 0 branch and the cap; Kv_tidal = PRANDTL_TIDAL*Kd_tidal at the nonzero levels 25 and 70. No traced row has N2_int <= 0, so the Kd_tidal = 0 else-branch is unpinned.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "parameter_overrides": {
+      "tidal_qe": 0.00012824330477095148,
+      "dz": [
+       2.49310163037841,
+       2.498124249625839,
+       2.498279650855017,
+       2.4984044487608776,
+       2.9982096610983477,
+       2.998348484171444,
+       3.998032151591633,
+       4.997846087730756,
+       4.99814140958289,
+       4.9984309696540405,
+       4.998684673690728,
+       4.998895442343829,
+       4.999064608327703,
+       4.999201676783652,
+       4.999271407182148,
+       4.999294911868541,
+       4.999360250472482,
+       4.99949946710892,
+       4.999765715934547,
+       5.0002444488552396,
+       5.001075534294629,
+       5.002479450918819,
+       5.0047878655837374,
+       5.008323500534026,
+       5.013754301217408,
+       5.021878310790949,
+       5.033709623995366,
+       5.050644959426404,
+       5.07444118250311,
+       5.107346171705088,
+       5.152196835759313,
+       5.212544509578435,
+       5.2927817655344915,
+       5.398300406699846,
+       5.535753963154339,
+       5.712644256168754,
+       5.939086107844549,
+       6.225961793560606,
+       6.586755291765139,
+       7.03725641795443,
+       7.595963965449645,
+       8.2844850406861,
+       9.127478115444415,
+       10.154136807401388,
+       11.398077770580153,
+       12.89738387453574,
+       14.694967905789882,
+       16.83938325363945,
+       19.38959990302108,
+       22.40930462030785,
+       4.547124565258976,
+       0.004550515654966672,
+       0.00440036415926252,
+       0.0035054798504326958,
+       0.0024106434592723503,
+       0.001189026854031373,
+       0.0010000465407254244,
+       0.0010000549065044306,
+       0.0010000545790287013,
+       0.00100005419062496,
+       0.0010000538286844653,
+       0.0010000534930188858,
+       0.0010000531833084451,
+       0.0010000528990000185,
+       0.0010000526390102665,
+       0.0010000524010472505,
+       0.0010000521800520691,
+       0.0010000519646059794,
+       0.001000051728625652,
+       0.0010000514121320722,
+       0.0010000508766584305,
+       0.0010000498017525374,
+       0.001000047444601632,
+       0.0010000420816076467,
+       0.0010000297127238404
+      ],
+      "N2_int": [
+       0.0,
+       0.0,
+       1.8251669887990357e-05,
+       0.000623807385039839,
+       0.0003834072891241747,
+       0.00021097457484324966,
+       0.00015905329841457054,
+       0.00021927008123044913,
+       0.00019053941570908005,
+       0.00013672527936255685,
+       0.00010343363625223396,
+       5.5586526480281706e-05,
+       4.918798418083589e-05,
+       4.211908078587427e-05,
+       8.707037327387446e-05,
+       7.734493714916336e-05,
+       5.938877287832373e-06,
+       4.333321165734091e-06,
+       2.2004594355959565e-05,
+       2.44700616772401e-05,
+       1.31819192857162e-05,
+       5.223708552938987e-06,
+       1.5288593922566816e-06,
+       0.0,
+       1.3764220085176843e-10,
+       9.94023835550488e-07,
+       4.432289244843262e-06,
+       5.206365548045872e-06,
+       5.917809002700685e-06,
+       6.633825624857532e-06,
+       1.1087486174594399e-05,
+       9.663040644815276e-06,
+       5.864920150871385e-06,
+       4.706910301812649e-06,
+       3.525745508265352e-06,
+       0.0,
+       1.6402769066566147e-06,
+       1.7402863200205001e-06,
+       1.483200373523147e-06,
+       2.085763685864094e-06,
+       1.181309826594221e-06,
+       8.525178459900964e-07,
+       4.7065398373926705e-07,
+       6.675604468830412e-07,
+       2.0072697382711365e-06,
+       2.23103902513201e-06,
+       7.640956230344678e-07,
+       3.209680603687492e-07,
+       1.89087329547088e-07,
+       2.5493336009087713e-06,
+       2.3145410762441343e-06,
+       0.0003320976577894308,
+       0.0008435814243310278,
+       0.001310159341854247,
+       0.0015948351314564034,
+       0.0017019112747996448,
+       0.0016369344453360912,
+       0.0015475812296484627,
+       0.001458774750014754,
+       0.0013704566473568256,
+       0.0012825977398618921,
+       0.0011951682981806207,
+       0.0011081387958305096,
+       0.0010214798941505137,
+       0.0009351624282510383,
+       0.0008491573933730495,
+       0.0007634359309624678,
+       0.0006779693154565329,
+       0.0005927289414000269,
+       0.0005076863110612518,
+       0.00042281302387075,
+       0.00033808077005172544,
+       0.000253461332320188,
+       0.00012668783280840167,
+       0.00012668783280840167,
+       0.0
+      ]
+     },
+     "assertions": [
+      {
+       "variable": "SimmonsCoeff",
+       "time": 0.0,
+       "expected": 2.5648660954190296e-08
+      },
+      {
+       "variable": "vert_dep",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 1
+       }
+      },
+      {
+       "variable": "vert_dep",
+       "time": 0.0,
+       "expected": 0.0021491235951759634,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "vert_dep",
+       "time": 0.0,
+       "expected": 0.00263807018947145,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "vert_dep",
+       "time": 0.0,
+       "expected": 0.004143627856214523,
+       "coords": {
+        "iface": 70
+       }
+      },
+      {
+       "variable": "vert_dep",
+       "time": 0.0,
+       "expected": 0.004143669294702628,
+       "coords": {
+        "iface": 75
+       }
+      },
+      {
+       "variable": "vert_dep",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Kd_tidal",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 1
+       }
+      },
+      {
+       "variable": "Kd_tidal",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kd_tidal",
+       "time": 0.0,
+       "expected": 0.005,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "Kd_tidal",
+       "time": 0.0,
+       "expected": 2.0933892383709024e-07,
+       "coords": {
+        "iface": 70
+       }
+      },
+      {
+       "variable": "Kd_tidal",
+       "time": 0.0,
+       "expected": 8.389090450923578e-07,
+       "coords": {
+        "iface": 75
+       }
+      },
+      {
+       "variable": "Kd_tidal",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Kv_tidal",
+       "time": 0.0,
+       "expected": 0.005,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "Kv_tidal",
+       "time": 0.0,
+       "expected": 2.0933892383709024e-07,
+       "coords": {
+        "iface": 70
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "DdiffCoeffs": {
+   "expression_template_imports": [
+    {
+     "ref": "./mom6_column_discretization.esm"
+    }
+   ],
+   "variables": {
+    "alpha_dT": {
+     "type": "parameter",
+     "shape": [
+      "layer"
+     ],
+     "units": "kg m^-3",
+     "default": 0.0,
+     "description": "The thermal stratification difference -drho_dT*dT at the interface above layer k (MOM_CVMix_ddiff.F90:224-227; k = 1 uses the surface layer twice, so dT(1) = 0)."
+    },
+    "beta_dS": {
+     "type": "parameter",
+     "shape": [
+      "layer"
+     ],
+     "units": "kg m^-3",
+     "default": 0.0,
+     "description": "The haline stratification difference drho_dS*dS at the interface above layer k (MOM_CVMix_ddiff.F90:224-227; k = 1 uses the surface layer twice, so dS(1) = 0)."
+    },
+    "STRAT_PARAM_MAX": {
+     "type": "parameter",
+     "units": "1",
+     "default": 2.55,
+     "description": "Salt-fingering cutoff density ratio (STRAT_PARAM_MAX = 2.55)."
+    },
+    "KAPPA_DDIFF_S": {
+     "type": "parameter",
+     "units": "m^2 s^-1",
+     "default": 0.0001,
+     "description": "Salt-fingering diffusivity coefficient (KAPPA_DDIFF_S = 1e-4 m2 s-1)."
+    },
+    "MOL_DIFF": {
+     "type": "parameter",
+     "units": "m^2 s^-1",
+     "default": 1.5e-06,
+     "description": "Molecular diffusivity (MOL_DIFF = 1.5e-6 m2 s-1)."
+    },
+    "KAPPA_DDIFF_PARAM1": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.909,
+     "description": "Exterior coefficient of the MC76 diffusive-convection law (KAPPA_DDIFF_PARAM1 = 0.909)."
+    },
+    "KAPPA_DDIFF_PARAM2": {
+     "type": "parameter",
+     "units": "1",
+     "default": 4.6,
+     "description": "Middle coefficient of the MC76 diffusive-convection law (KAPPA_DDIFF_PARAM2 = 4.6)."
+    },
+    "KAPPA_DDIFF_PARAM3": {
+     "type": "parameter",
+     "units": "1",
+     "default": -0.54,
+     "description": "Interior coefficient of the MC76 diffusive-convection law (KAPPA_DDIFF_PARAM3 = -0.54)."
+    },
+    "R_rho": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "1",
+     "description": "Density ratio alpha_dT/beta_dS by the Adcroft rule of reciprocals: 0 when |beta_dS| = 0 (and the NaN -> 0 guard; neither branch is ever NaN in the traces)."
+    },
+    "r_sf": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "1",
+     "description": "The salt-fingering ratio (R_rho - 1)/(STRAT_PARAM_MAX - 1) = (R - 1)/1.55 (DDIFF_EXP1 = 1, so the inner power is the identity)."
+    },
+    "S_sf": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The salt-fingering salt diffusivity kappa_s*(1 - r_sf)^3 for alpha >= beta > 0 and R < 2.55, else 0 (the cube as multiplications, gfortran x**3)."
+    },
+    "ddiff_mc": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The MC76 diffusive-convection value MOL_DIFF*0.909*exp(4.6*exp(-0.54*(1/R - 1))) (the Kd1_T branch value; the Kd1_S sub-branches use it)."
+    },
+    "Kd1_T_lay": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "m^2 s^-1",
+     "description": "Heat diffusivity on layers: 0.7*S_sf (the fingering T = S*0.7, also when S = 0) plus the diffusive-convection branch value where alpha >= beta and alpha < 0."
+    },
+    "Kd1_S_lay": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "m^2 s^-1",
+     "description": "Salt diffusivity on layers: S_sf plus the MC76 sub-branch 0.15*R*ddiff_mc for R < 0.5 else (1.85*R - 0.85)*ddiff_mc where alpha >= beta and alpha < 0."
+    },
+    "Kd1_S": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "Salt diffusivity at interfaces with the K = nz tail zero (Tdiff_out(nlev+1) = 0 of cvmix_coeffs_ddiff_low)."
+    },
+    "Kd1_T": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "Heat diffusivity at interfaces with the K = nz tail zero."
+    }
+   },
+   "equations": [
+    {
+     "lhs": "R_rho",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         {
+          "op": "abs",
+          "args": [
+           "beta_dS"
+          ]
+         },
+         0.0
+        ]
+       },
+       {
+        "op": "/",
+        "args": [
+         "alpha_dT",
+         "beta_dS"
+        ]
+       },
+       0.0
+      ]
+     }
+    },
+    {
+     "lhs": "r_sf",
+     "rhs": {
+      "op": "/",
+      "args": [
+       {
+        "op": "-",
+        "args": [
+         "R_rho",
+         1.0
+        ]
+       },
+       {
+        "op": "-",
+        "args": [
+         "STRAT_PARAM_MAX",
+         1.0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "S_sf",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "and",
+        "args": [
+         {
+          "op": ">=",
+          "args": [
+           "alpha_dT",
+           "beta_dS"
+          ]
+         },
+         {
+          "op": ">",
+          "args": [
+           "beta_dS",
+           0.0
+          ]
+         }
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": "<",
+          "args": [
+           "R_rho",
+           "STRAT_PARAM_MAX"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "KAPPA_DDIFF_S",
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               1.0,
+               "r_sf"
+              ]
+             },
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "-",
+                "args": [
+                 1.0,
+                 "r_sf"
+                ]
+               },
+               {
+                "op": "-",
+                "args": [
+                 1.0,
+                 "r_sf"
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         0.0
+        ]
+       },
+       0.0
+      ]
+     }
+    },
+    {
+     "lhs": "ddiff_mc",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "MOL_DIFF",
+       {
+        "op": "*",
+        "args": [
+         "KAPPA_DDIFF_PARAM1",
+         {
+          "op": "exp",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "KAPPA_DDIFF_PARAM2",
+             {
+              "op": "exp",
+              "args": [
+               {
+                "op": "*",
+                "args": [
+                 "KAPPA_DDIFF_PARAM3",
+                 {
+                  "op": "-",
+                  "args": [
+                   {
+                    "op": "/",
+                    "args": [
+                     1.0,
+                     "R_rho"
+                    ]
+                   },
+                   1.0
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Kd1_T_lay",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         0.7,
+         "S_sf"
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": "and",
+          "args": [
+           {
+            "op": ">=",
+            "args": [
+             "alpha_dT",
+             "beta_dS"
+            ]
+           },
+           {
+            "op": "<",
+            "args": [
+             "alpha_dT",
+             0.0
+            ]
+           }
+          ]
+         },
+         "ddiff_mc",
+         0.0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Kd1_S_lay",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "S_sf",
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": "and",
+          "args": [
+           {
+            "op": ">=",
+            "args": [
+             "alpha_dT",
+             "beta_dS"
+            ]
+           },
+           {
+            "op": "<",
+            "args": [
+             "alpha_dT",
+             0.0
+            ]
+           }
+          ]
+         },
+         {
+          "op": "ifelse",
+          "args": [
+           {
+            "op": "<",
+            "args": [
+             "R_rho",
+             0.5
+            ]
+           },
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               0.15,
+               "R_rho"
+              ]
+             },
+             "ddiff_mc"
+            ]
+           },
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "-",
+              "args": [
+               {
+                "op": "*",
+                "args": [
+                 1.85,
+                 "R_rho"
+                ]
+               },
+               0.85
+              ]
+             },
+             "ddiff_mc"
+            ]
+           }
+          ]
+         },
+         0.0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Kd1_S",
+     "rhs": {
+      "op": "makearray",
+      "args": [],
+      "regions": [
+       [
+        [
+         1,
+         "N_LAYER"
+        ]
+       ],
+       [
+        [
+         "N_IFACE",
+         "N_IFACE"
+        ]
+       ]
+      ],
+      "values": [
+       "Kd1_S_lay",
+       0.0
+      ]
+     }
+    },
+    {
+     "lhs": "Kd1_T",
+     "rhs": {
+      "op": "makearray",
+      "args": [],
+      "regions": [
+       [
+        [
+         1,
+         "N_LAYER"
+        ]
+       ],
+       [
+        [
+         "N_IFACE",
+         "N_IFACE"
+        ]
+       ]
+      ],
+      "values": [
+       "Kd1_T_lay",
+       0.0
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "cell378_step3600",
+     "description": "Pinned from mom6_ddiff.csv row (gi, gj, tod) = (3, 78, 3600), a column that exercises every branch of cvmix_coeffs_ddiff_low. alpha_dT/beta_dS [kg m-3] at all 75 layers. R_rho, Kd1_S and Kd1_T at layers 1, 2, 4, 24, 27, 36, 75: layer 1 pins the Adcroft guard (alpha = beta = 0, so R_rho = 0); layer 2 the active salt-fingering branch (alpha = 3.69e-3 > beta = 3.49e-3 > 0, R = 1.055: Kd1_S = kappa_s*(1-(0.055/1.55))^3 = 8.98e-5, Kd1_T = 0.7*Kd1_S); layer 75 the fingering cutoff (beta > 0, R = 3.82 >= 2.55: Kd1 = 0); layer 24 both coefficients negative with R = 2.66 (the alpha >= beta condition fails, so neither branch applies: Kd1 = 0); layers 4 and 27 the MC76 R < 0.5 sub-branch (R = 1.65e-2 and 1.27e-4, both with alpha < 0 and beta <= alpha < 0: Kd1_T = MOL_DIFF*0.909*exp(4.6*exp(-0.54*(1/R-1))) and Kd1_S = 0.15*R*Kd1_T); layer 36 the MC76 0.5 <= R < 1 sub-branch (alpha = -8.7e-4, beta = -1.38e-3, R = 0.63: Kd1_S = (1.85*R-0.85)*Kd1_T). Kd1_S/Kd1_T at interface 76 pin the zero tail.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "parameter_overrides": {
+      "alpha_dT": [
+       0.0,
+       0.003685990391295732,
+       8.72193659673449e-06,
+       -0.002556508075694201,
+       0.0030558953614553686,
+       0.029515239825580884,
+       0.016491400797567075,
+       0.044300594347187035,
+       0.0369029730895977,
+       0.010902253332685633,
+       0.012147341522035886,
+       0.009343829121491488,
+       0.0075749591068759985,
+       0.0063955024448847115,
+       0.0038650904073127754,
+       0.001227998264285764,
+       0.0006123509084113628,
+       0.000388831571163967,
+       0.0008799634756330542,
+       0.0003814301341638505,
+       0.0003401535943319088,
+       0.0002973673797482595,
+       -5.146572940829056e-05,
+       -0.00017813461065411325,
+       -9.939235038836632e-06,
+       -7.729414429884851e-06,
+       -1.312472556479868e-06,
+       6.225379437544022e-07,
+       7.053569417604128e-08,
+       -1.738045959475192e-08,
+       0.0024495401302332093,
+       0.0017463994519567318,
+       -3.947241565369838e-07,
+       -4.933055626579904e-08,
+       -2.4003486524979534e-07,
+       -0.0008686282861577738,
+       -9.910603140627096e-05,
+       -7.801097286444433e-09,
+       8.662516406563012e-08,
+       0.0007937112739846076,
+       0.0009697643187334137,
+       0.0006884622200053595,
+       0.000433946358884604,
+       0.00038419184490532743,
+       0.0005297392262784754,
+       0.0006192756214935118,
+       0.0004739282521320188,
+       0.0003274143339851831,
+       0.00028242269369356136,
+       -6.7022738720899425e-06,
+       -8.246665031296787e-05,
+       -0.0011444925779834293,
+       -0.0003445092305946492,
+       -0.0006376778551364246,
+       0.0005914891133936661,
+       0.002772068555683274,
+       -0.035851420558658045,
+       -0.023386419491634516,
+       -3.002540822448298e-06,
+       -5.447941124576507e-07,
+       -3.254584509791878e-11,
+       9.766206034879592e-13,
+       8.83155833911646e-13,
+       7.902318445427065e-13,
+       6.988102005759948e-13,
+       6.118023090735847e-13,
+       5.378555877356033e-13,
+       5.028588828495868e-13,
+       5.826825148074883e-13,
+       9.9957549170973e-13,
+       2.4021890164625547e-12,
+       6.682222558282504e-12,
+       1.9350629672903048e-11,
+       5.64531646315619e-11,
+       1.6468744485574965e-10
+      ],
+      "beta_dS": [
+       0.0,
+       0.003494326796697379,
+       -4.503059902062164e-06,
+       -0.15466416641614447,
+       -0.09707219506829615,
+       -0.048885414264448604,
+       -0.033521065094398166,
+       -0.05010206118432101,
+       -0.06241461620766898,
+       -0.050245671090516454,
+       -0.0272014647089334,
+       -0.006064867950145367,
+       -0.008027580282878111,
+       -0.006957317727739577,
+       -0.02610209323339969,
+       -0.02927408661231853,
+       -0.0027418658669248253,
+       -0.005343621364887285,
+       -0.012801913121712884,
+       -0.008952928890215059,
+       -0.005177264559798988,
+       -0.00436533859171901,
+       -0.0020459602528127853,
+       -6.695480686488499e-05,
+       -0.00014085094610266378,
+       -0.004127551011567822,
+       -0.010341860476882623,
+       -0.007065955104725228,
+       -0.0051668754156764495,
+       -0.0032487667728046308,
+       -0.0013693311369385552,
+       -0.0005983135342363723,
+       -0.0007562806141926152,
+       -0.000953283832049832,
+       -0.0011671389399408939,
+       -0.0013790485009272909,
+       -0.0014903833051089501,
+       -0.001577476825240396,
+       -0.0016846181983123107,
+       -0.0018322300578762103,
+       -0.0014545190322913298,
+       -0.0009296444075132692,
+       -0.00030398897868405897,
+       -6.2717729604935305e-06,
+       0.00011230840470762708,
+       0.0005315422715745784,
+       0.00017080309166057268,
+       0.0005969734013335712,
+       0.0003496212893478023,
+       -0.004374855653618613,
+       -0.003404774753465729,
+       -0.0030212309291824703,
+       -0.004602941087426824,
+       -0.006412829221676571,
+       -0.0035354727337068366,
+       2.1277577212075862e-05,
+       -0.09664542031994545,
+       -0.04669897991913857,
+       -5.564593929424873e-06,
+       -8.52893380233924e-07,
+       -8.512149921812535e-12,
+       2.498562991124336e-13,
+       2.384991919392868e-13,
+       2.0442787651821345e-13,
+       1.873922180453792e-13,
+       1.4764235195986682e-13,
+       1.3628524643835865e-13,
+       1.4196379678516965e-13,
+       1.4764234700493113e-13,
+       2.668919319847896e-13,
+       6.189621332107737e-13,
+       1.7546724497485775e-12,
+       5.0595894344257396e-12,
+       1.4775590977699657e-11,
+       4.3083169675050183e-11
+      ]
+     },
+     "assertions": [
+      {
+       "variable": "R_rho",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "layer": 1
+       }
+      },
+      {
+       "variable": "R_rho",
+       "time": 0.0,
+       "expected": 1.054849934121646,
+       "coords": {
+        "layer": 2
+       }
+      },
+      {
+       "variable": "R_rho",
+       "time": 0.0,
+       "expected": 0.016529414245931903,
+       "coords": {
+        "layer": 4
+       }
+      },
+      {
+       "variable": "R_rho",
+       "time": 0.0,
+       "expected": 2.6605201178996674,
+       "coords": {
+        "layer": 24
+       }
+      },
+      {
+       "variable": "R_rho",
+       "time": 0.0,
+       "expected": 0.00012690874716533504,
+       "coords": {
+        "layer": 27
+       }
+      },
+      {
+       "variable": "R_rho",
+       "time": 0.0,
+       "expected": 0.62987508095161,
+       "coords": {
+        "layer": 36
+       }
+      },
+      {
+       "variable": "R_rho",
+       "time": 0.0,
+       "expected": 3.822547089684571,
+       "coords": {
+        "layer": 75
+       }
+      },
+      {
+       "variable": "Kd1_S",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 1
+       }
+      },
+      {
+       "variable": "Kd1_S",
+       "time": 0.0,
+       "expected": 8.97551254801475e-05,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kd1_S",
+       "time": 0.0,
+       "expected": 3.380678448649396e-09,
+       "coords": {
+        "iface": 4
+       }
+      },
+      {
+       "variable": "Kd1_S",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 24
+       }
+      },
+      {
+       "variable": "Kd1_S",
+       "time": 0.0,
+       "expected": 2.5956011513990152e-11,
+       "coords": {
+        "iface": 27
+       }
+      },
+      {
+       "variable": "Kd1_S",
+       "time": 0.0,
+       "expected": 1.224354748989644e-05,
+       "coords": {
+        "iface": 36
+       }
+      },
+      {
+       "variable": "Kd1_S",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 75
+       }
+      },
+      {
+       "variable": "Kd1_S",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Kd1_T",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 1
+       }
+      },
+      {
+       "variable": "Kd1_T",
+       "time": 0.0,
+       "expected": 6.282858783610324e-05,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kd1_T",
+       "time": 0.0,
+       "expected": 1.36350000000007e-06,
+       "coords": {
+        "iface": 4
+       }
+      },
+      {
+       "variable": "Kd1_T",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 24
+       }
+      },
+      {
+       "variable": "Kd1_T",
+       "time": 0.0,
+       "expected": 1.3635000000000002e-06,
+       "coords": {
+        "iface": 27
+       }
+      },
+      {
+       "variable": "Kd1_T",
+       "time": 0.0,
+       "expected": 3.883525301480202e-05,
+       "coords": {
+        "iface": 36
+       }
+      },
+      {
+       "variable": "Kd1_T",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 75
+       }
+      },
+      {
+       "variable": "Kd1_T",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 76
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "SetDiffusivitySum": {
+   "expression_template_imports": [
+    {
+     "ref": "./mom6_column_discretization.esm"
+    }
+   ],
+   "variables": {
+    "lat": {
+     "type": "parameter",
+     "units": "deg",
+     "default": 0.0,
+     "description": "Latitude of the traced column (all traced columns are at lat ~ -69.5 deg)."
+    },
+    "Kd_shear": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "LMD94 shear diffusivity (the LMD94Shear output, as data)."
+    },
+    "Kv_shear": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "LMD94 shear viscosity (the LMD94Shear output, as data)."
+    },
+    "Kd_tidal": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "Tidal diffusivity (the TidalMixing output, as data)."
+    },
+    "Kv_tidal": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "Tidal viscosity (the TidalMixing output, as data)."
+    },
+    "Kd_BBL": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "Bottom boundary layer diffusivity from add_LOTW_BBL_diffusivity (data: the BBL law itself is not part of this component; Kd_BBL(nz) = 0)."
+    },
+    "Kd1_T": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "Double-diffusion heat diffusivity (the DdiffCoeffs output, as data)."
+    },
+    "Kd1_S": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "Double-diffusion salt diffusivity (the DdiffCoeffs output, as data)."
+    },
+    "KV": {
+     "type": "parameter",
+     "units": "m^2 s^-1",
+     "default": 1e-06,
+     "description": "The constant background viscosity added to Kv_slow (KV = 1e-6 m2 s-1)."
+    },
+    "PRANDTL_BKGND": {
+     "type": "parameter",
+     "units": "1",
+     "default": 10.0,
+     "description": "Background Prandtl number (PRANDTL_BKGND = 10)."
+    },
+    "BCKGRND_VDC_EQ": {
+     "type": "parameter",
+     "units": "m^2 s^-1",
+     "default": 1e-06,
+     "description": "Equatorial background diffusivity (Gregg) of the HORIZ_VARYING_BACKGROUND profile (BCKGRND_VDC_EQ = 1e-6 m2 s-1)."
+    },
+    "BCKGRND_VDC_PSIM": {
+     "type": "parameter",
+     "units": "m^2 s^-1",
+     "default": 1.3e-05,
+     "description": "Max PSI-induced background diffusivity (MacKinnon) of the HORIZ_VARYING_BACKGROUND profile (BCKGRND_VDC_PSIM = 1.3e-5 m2 s-1)."
+    },
+    "BCKGRND_VDC1": {
+     "type": "parameter",
+     "units": "m^2 s^-1",
+     "default": 1.6e-05,
+     "description": "The high-latitude background diffusivity (Ledwell) of the HORIZ_VARYING_BACKGROUND profile (BCKGRND_VDC1 = 1.6e-5 m2 s-1; multiplied by (lat/10)^2 for |lat| <= 10 degrees)."
+    },
+    "bckgrnd_psis": {
+     "type": "unknown",
+     "units": "m^2 s^-1",
+     "description": "The southern PSI term BCKGRND_VDC_PSIM*exp(-(0.4*(lat+28.9))^2) (the 0.4 and 28.9 are hard-coded in MOM_bkgnd_mixing.F90:393-394)."
+    },
+    "bckgrnd_psin": {
+     "type": "unknown",
+     "units": "m^2 s^-1",
+     "description": "The northern PSI term BCKGRND_VDC_PSIM*exp(-(0.4*(lat-28.9))^2)."
+    },
+    "Kd_bkgnd": {
+     "type": "unknown",
+     "units": "m^2 s^-1",
+     "description": "The horizontal background diffusivity ((BCKGRND_VDC_EQ + bckgrnd_psin) + bckgrnd_psis) + BCKGRND_VDC1 (or * (lat/10)^2 for |lat| <= 10); the Banda Sea overrides of MOM_bkgnd_mixing.F90:404-421 are outside the traced latitude band and omitted."
+    },
+    "Kd_lay": {
+     "type": "unknown",
+     "shape": [
+      "layer"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The layer-averaged total diffusivity Kd_bkgnd + 0.5*(Kd_shear(k)+Kd_shear(k+1)) + 0.5*(Kd_tidal(k)+Kd_tidal(k+1)) + 0.5*(Kd_BBL(k)+Kd_BBL(k+1)) for k >= 2 only (the BBL layer loop starts at K = ke, so layer 1 carries no BBL term; the interface inputs carry their K = nz copies)."
+    },
+    "Kd_int": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The interface total diffusivity: Kd_shear(1) at K = 1, 0 at K = nz, and Kd_bkgnd + Kd_shear + Kd_tidal + Kd_BBL at the interior interfaces 2..nz-1."
+    },
+    "Kv_slow": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The slow viscosity KV + PRANDTL_BKGND*Kd_bkgnd + Kv_tidal at ALL interfaces including K = 1 and K = nz (the Kv_bkgnd accumulation of MOM_set_diffusivity.F90:492-493)."
+    },
+    "Kt_in": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The heat diffusivity passed to KPP, Kd_int + Kd1_T (MOM_diabatic_driver.F90:1504-1505)."
+    },
+    "Ks_in": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The salt diffusivity passed to KPP, Kd_int + Kd1_S."
+    },
+    "Kv_in": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The viscosity passed to KPP, Kv_shear + Kv_slow (MOM_diabatic_driver.F90:1523)."
+    }
+   },
+   "equations": [
+    {
+     "lhs": "bckgrnd_psis",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "BCKGRND_VDC_PSIM",
+       {
+        "op": "exp",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               0.4,
+               {
+                "op": "+",
+                "args": [
+                 "lat",
+                 28.9
+                ]
+               }
+              ]
+             },
+             {
+              "op": "*",
+              "args": [
+               0.4,
+               {
+                "op": "+",
+                "args": [
+                 "lat",
+                 28.9
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "bckgrnd_psin",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "BCKGRND_VDC_PSIM",
+       {
+        "op": "exp",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               0.4,
+               {
+                "op": "-",
+                "args": [
+                 "lat",
+                 28.9
+                ]
+               }
+              ]
+             },
+             {
+              "op": "*",
+              "args": [
+               0.4,
+               {
+                "op": "-",
+                "args": [
+                 "lat",
+                 28.9
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Kd_bkgnd",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "+",
+          "args": [
+           "BCKGRND_VDC_EQ",
+           "bckgrnd_psin"
+          ]
+         },
+         "bckgrnd_psis"
+        ]
+       },
+       {
+        "op": "ifelse",
+        "args": [
+         {
+          "op": "<",
+          "args": [
+           "lat",
+           -10.0
+          ]
+         },
+         "BCKGRND_VDC1",
+         {
+          "op": "ifelse",
+          "args": [
+           {
+            "op": "<=",
+            "args": [
+             "lat",
+             10.0
+            ]
+           },
+           {
+            "op": "*",
+            "args": [
+             "BCKGRND_VDC1",
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "/",
+                "args": [
+                 "lat",
+                 10.0
+                ]
+               },
+               {
+                "op": "/",
+                "args": [
+                 "lat",
+                 10.0
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           "BCKGRND_VDC1"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Kd_lay",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "k"
+      ],
+      "ranges": {
+       "k": {
+        "from": "layer"
+       }
+      },
+      "args": [
+       "Kd_shear",
+       "Kd_tidal",
+       "Kd_BBL"
+      ],
+      "expr": {
+       "op": "+",
+       "args": [
+        "Kd_bkgnd",
+        {
+         "op": "+",
+         "args": [
+          {
+           "op": "*",
+           "args": [
+            0.5,
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "Kd_shear",
+                "k"
+               ]
+              },
+              {
+               "op": "index",
+               "args": [
+                "Kd_shear",
+                {
+                 "op": "+",
+                 "args": [
+                  "k",
+                  1
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "op": "+",
+           "args": [
+            {
+             "op": "*",
+             "args": [
+              0.5,
+              {
+               "op": "+",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "Kd_tidal",
+                  "k"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "Kd_tidal",
+                  {
+                   "op": "+",
+                   "args": [
+                    "k",
+                    1
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "op": "ifelse",
+             "args": [
+              {
+               "op": ">=",
+               "args": [
+                "k",
+                2
+               ]
+              },
+              {
+               "op": "*",
+               "args": [
+                0.5,
+                {
+                 "op": "+",
+                 "args": [
+                  {
+                   "op": "index",
+                   "args": [
+                    "Kd_BBL",
+                    "k"
+                   ]
+                  },
+                  {
+                   "op": "index",
+                   "args": [
+                    "Kd_BBL",
+                    {
+                     "op": "+",
+                     "args": [
+                      "k",
+                      1
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              0.0
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "Kd_int",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "K"
+      ],
+      "ranges": {
+       "K": {
+        "from": "iface"
+       }
+      },
+      "args": [
+       "Kd_shear",
+       "Kd_tidal",
+       "Kd_BBL"
+      ],
+      "expr": {
+       "op": "ifelse",
+       "args": [
+        {
+         "op": "==",
+         "args": [
+          "K",
+          1
+         ]
+        },
+        {
+         "op": "index",
+         "args": [
+          "Kd_shear",
+          1
+         ]
+        },
+        {
+         "op": "ifelse",
+         "args": [
+          {
+           "op": "==",
+           "args": [
+            "K",
+            "N_IFACE"
+           ]
+          },
+          0.0,
+          {
+           "op": "+",
+           "args": [
+            "Kd_bkgnd",
+            {
+             "op": "+",
+             "args": [
+              {
+               "op": "index",
+               "args": [
+                "Kd_shear",
+                "K"
+               ]
+              },
+              {
+               "op": "+",
+               "args": [
+                {
+                 "op": "index",
+                 "args": [
+                  "Kd_tidal",
+                  "K"
+                 ]
+                },
+                {
+                 "op": "index",
+                 "args": [
+                  "Kd_BBL",
+                  "K"
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "lhs": "Kv_slow",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "KV",
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "PRANDTL_BKGND",
+           "Kd_bkgnd"
+          ]
+         },
+         "Kv_tidal"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "Kt_in",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "Kd_int",
+       "Kd1_T"
+      ]
+     }
+    },
+    {
+     "lhs": "Ks_in",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "Kd_int",
+       "Kd1_S"
+      ]
+     }
+    },
+    {
+     "lhs": "Kv_in",
+     "rhs": {
+      "op": "+",
+      "args": [
+       "Kv_shear",
+       "Kv_slow"
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "cell478_step3600_sum",
+     "description": "Pinned from mom6_setdiff.csv row (gi, gj, tod) = (4, 78, 3600) with the scheme outputs as data at the same key (Kd_shear/Kv_shear from mom6_shear.csv, Kd_tidal/Kv_tidal from mom6_tidal.csv, Kd1_T/Kd1_S from mom6_ddiff.csv, Kd_BBL and lat from mom6_setdiff.csv itself). lat = -69.5 degrees pins the high-latitude branch of the background profile (Kd_bkgnd = ((EQ + psin) + psis) + VDC1 = 1.7e-5 exactly at |lat| > 10: the PSI terms are exp(-(0.4*40.6)^2) = exp(-263.7) ~ 0 at this latitude). Kd_lay at layers 1, 2, 3, 25, 70, 75: layer 1 pins the missing-BBL-term law (Kd_lay(1) = Kd_bkgnd + 0.5*(Kd_shear(1)+Kd_shear(2)) + 0.5*(Kd_tidal(1)+Kd_tidal(2)) = 2.517e-3, dominated by the shear surface value), layers 25/70/75 pin the BBL-bearing and tidal-cap layer averages. Kd_int at interfaces 1 (the Kd_shear(1) override), 2, 3, 25 (the tidal cap), 70, 75, 76 (the zero tail). Kv_slow at 1, 2, 25, 76 pins the ALL-interfaces law (including the endpoints). Kt_in/Ks_in/Kv_in at interfaces 2 and 25 are the KPP-input cross-boundary: the expected values come from mom6_kpp.csv at the same key (Kt_in = Kd_int + Kd1_T, Ks_in = Kd_int + Kd1_S, Kv_in = Kv_shear + Kv_slow).",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "parameter_overrides": {
+      "lat": -69.50444906328708,
+      "Kd_shear": [
+       0.0025,
+       0.0025,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.001892636159853791,
+       0.0024534502362050328,
+       0.0024970735359176825,
+       0.0024998170290441036,
+       0.0024999885640536964,
+       0.0024999885640536964
+      ],
+      "Kv_shear": [
+       0.0025,
+       0.0025,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.001892636159853791,
+       0.0024534502362050328,
+       0.0024970735359176825,
+       0.0024998170290441036,
+       0.0024999885640536964,
+       0.0024999885640536964
+      ],
+      "Kd_tidal": [
+       0.0,
+       0.0,
+       3.035242026794556e-06,
+       8.925147423025923e-08,
+       1.4594043340396807e-07,
+       2.6681490593026166e-07,
+       3.5604251589441827e-07,
+       2.6033814748997205e-07,
+       3.0260314159312194e-07,
+       4.259423009932574e-07,
+       5.68694962533843e-07,
+       1.0688418250986548e-06,
+       1.2200171540931539e-06,
+       1.4390908427114797e-06,
+       7.031353608732982e-07,
+       7.995023905809703e-07,
+       1.0516945858887432e-05,
+       1.455846212503859e-05,
+       2.8957797191719283e-06,
+       2.6301866340305942e-06,
+       4.931580645971419e-06,
+       1.2569839383117528e-05,
+       4.337966755862885e-05,
+       0.0,
+       0.005,
+       6.875576781692574e-05,
+       1.557542079806842e-05,
+       1.3393850590135017e-05,
+       1.1903264874058362e-05,
+       1.0726810142227634e-05,
+       6.48392135789073e-06,
+       7.516785633955196e-06,
+       1.251444016859249e-05,
+       1.5759225127444023e-05,
+       2.1267122109978804e-05,
+       0.0,
+       4.675335165058691e-05,
+       4.459311790789816e-05,
+       5.297811731628636e-05,
+       3.817266033476814e-05,
+       6.83543560834794e-05,
+       9.616660949897957e-05,
+       0.00017710134392254296,
+       0.0001271630763470716,
+       4.315843187454102e-05,
+       3.972505172266759e-05,
+       0.00011902178294398163,
+       0.0002917939162190127,
+       0.0005122737763515511,
+       3.949839743374965e-05,
+       4.5499406066324574e-05,
+       3.2000325049810756e-07,
+       1.2597870709624265e-07,
+       8.111550180129468e-08,
+       6.66369679504638e-08,
+       6.244478869031487e-08,
+       6.492364001286037e-08,
+       6.867229530780926e-08,
+       7.28530349034081e-08,
+       7.754815195953673e-08,
+       8.28604242816767e-08,
+       8.892204188673573e-08,
+       9.590587247517017e-08,
+       1.0404241063564455e-07,
+       1.1364597203497857e-07,
+       1.2515660414061558e-07,
+       1.3920993758853456e-07,
+       1.567594261955712e-07,
+       1.7930336451188035e-07,
+       2.0933892383709024e-07,
+       2.5136103329926207e-07,
+       3.1435958668912414e-07,
+       4.193110749351048e-07,
+       8.389073672053403e-07,
+       8.389090450923578e-07,
+       0.0
+      ],
+      "Kv_tidal": [
+       0.0,
+       0.0,
+       3.035242026794556e-06,
+       8.925147423025923e-08,
+       1.4594043340396807e-07,
+       2.6681490593026166e-07,
+       3.5604251589441827e-07,
+       2.6033814748997205e-07,
+       3.0260314159312194e-07,
+       4.259423009932574e-07,
+       5.68694962533843e-07,
+       1.0688418250986548e-06,
+       1.2200171540931539e-06,
+       1.4390908427114797e-06,
+       7.031353608732982e-07,
+       7.995023905809703e-07,
+       1.0516945858887432e-05,
+       1.455846212503859e-05,
+       2.8957797191719283e-06,
+       2.6301866340305942e-06,
+       4.931580645971419e-06,
+       1.2569839383117528e-05,
+       4.337966755862885e-05,
+       0.0,
+       0.005,
+       6.875576781692574e-05,
+       1.557542079806842e-05,
+       1.3393850590135017e-05,
+       1.1903264874058362e-05,
+       1.0726810142227634e-05,
+       6.48392135789073e-06,
+       7.516785633955196e-06,
+       1.251444016859249e-05,
+       1.5759225127444023e-05,
+       2.1267122109978804e-05,
+       0.0,
+       4.675335165058691e-05,
+       4.459311790789816e-05,
+       5.297811731628636e-05,
+       3.817266033476814e-05,
+       6.83543560834794e-05,
+       9.616660949897957e-05,
+       0.00017710134392254296,
+       0.0001271630763470716,
+       4.315843187454102e-05,
+       3.972505172266759e-05,
+       0.00011902178294398163,
+       0.0002917939162190127,
+       0.0005122737763515511,
+       3.949839743374965e-05,
+       4.5499406066324574e-05,
+       3.2000325049810756e-07,
+       1.2597870709624265e-07,
+       8.111550180129468e-08,
+       6.66369679504638e-08,
+       6.244478869031487e-08,
+       6.492364001286037e-08,
+       6.867229530780926e-08,
+       7.28530349034081e-08,
+       7.754815195953673e-08,
+       8.28604242816767e-08,
+       8.892204188673573e-08,
+       9.590587247517017e-08,
+       1.0404241063564455e-07,
+       1.1364597203497857e-07,
+       1.2515660414061558e-07,
+       1.3920993758853456e-07,
+       1.567594261955712e-07,
+       1.7930336451188035e-07,
+       2.0933892383709024e-07,
+       2.5136103329926207e-07,
+       3.1435958668912414e-07,
+       4.193110749351048e-07,
+       8.389073672053403e-07,
+       8.389090450923578e-07,
+       0.0
+      ],
+      "Kd_BBL": [
+       0.0,
+       5.725173235390154e-06,
+       1.4731851305018999e-09,
+       3.827885697540395e-11,
+       5.846509279528463e-11,
+       8.429014460390606e-11,
+       1.0003653550922059e-10,
+       5.237507500659962e-11,
+       4.0441843852748134e-11,
+       4.081502766772584e-11,
+       3.924643176411739e-11,
+       5.4839762806117763e-11,
+       4.809644619718039e-11,
+       4.493538264417406e-11,
+       1.889808277682372e-11,
+       2.0800187503736814e-11,
+       2.7478634194784296e-10,
+       3.769495264973285e-10,
+       7.211120799206297e-11,
+       6.359381244632527e-11,
+       1.18849064823012e-10,
+       3.011531032570208e-10,
+       1.015794484211592e-09,
+       2.8752249284160856e-07,
+       2.8299597946697933e-07,
+       1.4709780577244175e-09,
+       3.0156190704101677e-10,
+       2.1838377808394296e-10,
+       1.5510148842152164e-10,
+       1.0732778101089213e-10,
+       4.8970292609927506e-11,
+       4.3059781814029204e-11,
+       5.53418366604309e-11,
+       5.458336602747967e-11,
+       5.800453095466802e-11,
+       2.991108865437979e-08,
+       7.250867600830632e-11,
+       5.049860320447114e-11,
+       4.621771787371344e-11,
+       3.1569853902594636e-11,
+       7.526285618208618e-11,
+       1.7796493729828906e-10,
+       5.717174302580663e-10,
+       6.773022590083217e-10,
+       3.436948572286456e-10,
+       4.194965149143073e-10,
+       1.5546367679041212e-09,
+       4.574287560989959e-09,
+       9.423431059980138e-09,
+       8.217201745031985e-10,
+       3.2145962875450093e-09,
+       1.7530008066069444e-10,
+       3.336354659843664e-08,
+       1.3257188431936034e-08,
+       3.88313204090861e-09,
+       1.1729696306478132e-14,
+       1.6295642904667443e-16,
+       5.132441377951159e-19,
+       5.150695636359976e-19,
+       5.125835845900841e-19,
+       5.074634301103571e-19,
+       4.987172687710201e-19,
+       4.855092704782134e-19,
+       4.671706836633446e-19,
+       4.432184713695974e-19,
+       4.1337770623835934e-19,
+       3.776093588954718e-19,
+       3.3614593962013725e-19,
+       2.895390696050866e-19,
+       2.3872615760852755e-19,
+       1.8512983128313057e-19,
+       1.3081885788996373e-19,
+       7.879999606143593e-20,
+       4.4860546697559554e-20,
+       2.5380120296802194e-12,
+       0.0
+      ],
+      "Kd1_T": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.363500218348182e-06,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       9.514439967965407e-05,
+       5.951869379325813e-06,
+       1.3972001680806667e-06,
+       0.0,
+       1.3635000000000002e-06,
+       1.3635000000000002e-06,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.948133812530367e-06,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.3635000000000002e-06,
+       6.6475477980686176e-06,
+       1.3125067205035593e-05,
+       1.4583656811667382e-06,
+       1.3636225057775775e-06,
+       0.0,
+       0.0,
+       1.5317231900325822e-05,
+       1.3635000000000002e-06,
+       0.0,
+       2.284044149370816e-06,
+       1.4598501442802135e-06,
+       3.0250238182197454e-06,
+       4.428489783754066e-06,
+       8.322926721822503e-06,
+       1.4338569560878769e-05,
+       0.0,
+       2.1854221737317094e-05,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       4.252114564611461e-06,
+       5.832998046147405e-05,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "Kd1_S": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       6.235066520336629e-09,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       7.237462234818207e-05,
+       2.8725346206757866e-07,
+       1.958489727023379e-08,
+       0.0,
+       4.694540474422597e-12,
+       5.989461788961699e-12,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       5.0958928800743804e-08,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.8111098997620357e-11,
+       3.3527877154619057e-07,
+       8.513788867274635e-07,
+       2.4789522306826663e-08,
+       9.702933224508957e-09,
+       0.0,
+       0.0,
+       1.0490068932017727e-06,
+       2.795996152470876e-09,
+       0.0,
+       6.782019458866115e-08,
+       2.489317937411709e-08,
+       1.0685272785154825e-07,
+       1.8857168397270634e-07,
+       4.575815485337259e-07,
+       9.595307335384731e-07,
+       0.0,
+       2.3032676998540246e-06,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       6.074449378016373e-06,
+       8.33285435163915e-05,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "assertions": [
+      {
+       "variable": "Kd_lay",
+       "time": 0.0,
+       "expected": 0.002517,
+       "coords": {
+        "layer": 1
+       }
+      },
+      {
+       "variable": "Kd_lay",
+       "time": 0.0,
+       "expected": 0.0012713809442236577,
+       "coords": {
+        "layer": 2
+       }
+      },
+      {
+       "variable": "Kd_lay",
+       "time": 0.0,
+       "expected": 1.8563002482506146e-05,
+       "coords": {
+        "layer": 3
+       }
+      },
+      {
+       "variable": "Kd_lay",
+       "time": 0.0,
+       "expected": 0.002551520117387225,
+       "coords": {
+        "layer": 25
+       }
+      },
+      {
+       "variable": "Kd_lay",
+       "time": 0.0,
+       "expected": 0.0009635484299054639,
+       "coords": {
+        "layer": 70
+       }
+      },
+      {
+       "variable": "Kd_lay",
+       "time": 0.0,
+       "expected": 0.0025174080198452488,
+       "coords": {
+        "layer": 75
+       }
+      },
+      {
+       "variable": "Kd_int",
+       "time": 0.0,
+       "expected": 0.0025,
+       "coords": {
+        "iface": 1
+       }
+      },
+      {
+       "variable": "Kd_int",
+       "time": 0.0,
+       "expected": 0.0025227251732353904,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kd_int",
+       "time": 0.0,
+       "expected": 2.0036715211925057e-05,
+       "coords": {
+        "iface": 3
+       }
+      },
+      {
+       "variable": "Kd_int",
+       "time": 0.0,
+       "expected": 0.005017282995979467,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "Kd_int",
+       "time": 0.0,
+       "expected": 1.7209338923837326e-05,
+       "coords": {
+        "iface": 70
+       }
+      },
+      {
+       "variable": "Kd_int",
+       "time": 0.0,
+       "expected": 0.0025178274756368006,
+       "coords": {
+        "iface": 75
+       }
+      },
+      {
+       "variable": "Kd_int",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Kv_slow",
+       "time": 0.0,
+       "expected": 0.000171,
+       "coords": {
+        "iface": 1
+       }
+      },
+      {
+       "variable": "Kv_slow",
+       "time": 0.0,
+       "expected": 0.000171,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kv_slow",
+       "time": 0.0,
+       "expected": 0.005171,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "Kv_slow",
+       "time": 0.0,
+       "expected": 0.000171,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Kt_in",
+       "time": 0.0,
+       "expected": 0.0025227251732353904,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Ks_in",
+       "time": 0.0,
+       "expected": 0.0025227251732353904,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kv_in",
+       "time": 0.0,
+       "expected": 0.002671,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kt_in",
+       "time": 0.0,
+       "expected": 0.005112427395659121,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "Ks_in",
+       "time": 0.0,
+       "expected": 0.005089657618327649,
+       "coords": {
+        "iface": 25
+       }
+      },
+      {
+       "variable": "Kv_in",
+       "time": 0.0,
+       "expected": 0.005171,
+       "coords": {
+        "iface": 25
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "KPPReplacement": {
+   "expression_template_imports": [
+    {
+     "ref": "./mom6_column_discretization.esm"
+    },
+    {
+     "ref": "./mom6_kpp_templates.esm"
+    }
+   ],
+   "variables": {
+    "Kt_in": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "The interior heat diffusivity as passed to KPP (the SetDiffusivitySum Kt_in, as data)."
+    },
+    "Ks_in": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "The interior salt diffusivity as passed to KPP (the SetDiffusivitySum Ks_in, as data)."
+    },
+    "Kv_in": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "The interior viscosity as passed to KPP (the SetDiffusivitySum Kv_in, as data)."
+    },
+    "Kd_heat": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "The CVMix KPP heat diffusivity before the update (mom6_kpp.csv Kd_heat, as data)."
+    },
+    "Kd_salt": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "The CVMix KPP salt diffusivity before the update (mom6_kpp.csv Kd_salt, as data)."
+    },
+    "Kv": {
+     "type": "parameter",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "default": 0.0,
+     "description": "The CVMix KPP viscosity before the update (mom6_kpp.csv Kv, as data)."
+    },
+    "Kt_out": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The final heat diffusivity after the KPP_IS_ADDITIVE=False update: Kd_heat where nonzero, else Kt_in."
+    },
+    "Ks_out": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The final salt diffusivity after the KPP_IS_ADDITIVE=False update."
+    },
+    "Kv_out": {
+     "type": "unknown",
+     "shape": [
+      "iface"
+     ],
+     "units": "m^2 s^-1",
+     "description": "The final viscosity after the KPP_IS_ADDITIVE=False update."
+    }
+   },
+   "equations": [
+    {
+     "lhs": "Kt_out",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "i"
+      ],
+      "ranges": {
+       "i": {
+        "from": "iface"
+       }
+      },
+      "expr": {
+       "op": "apply_expression_template",
+       "args": [],
+       "name": "kpp_override_nonzero",
+       "bindings": {
+        "K_kpp": {
+         "op": "index",
+         "args": [
+          "Kd_heat",
+          "i"
+         ]
+        },
+        "K_in": {
+         "op": "index",
+         "args": [
+          "Kt_in",
+          "i"
+         ]
+        }
+       }
+      },
+      "args": [
+       "Kd_heat",
+       "Kt_in"
+      ]
+     }
+    },
+    {
+     "lhs": "Ks_out",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "i"
+      ],
+      "ranges": {
+       "i": {
+        "from": "iface"
+       }
+      },
+      "expr": {
+       "op": "apply_expression_template",
+       "args": [],
+       "name": "kpp_override_nonzero",
+       "bindings": {
+        "K_kpp": {
+         "op": "index",
+         "args": [
+          "Kd_salt",
+          "i"
+         ]
+        },
+        "K_in": {
+         "op": "index",
+         "args": [
+          "Ks_in",
+          "i"
+         ]
+        }
+       }
+      },
+      "args": [
+       "Kd_salt",
+       "Ks_in"
+      ]
+     }
+    },
+    {
+     "lhs": "Kv_out",
+     "rhs": {
+      "op": "faq",
+      "output_idx": [
+       "i"
+      ],
+      "ranges": {
+       "i": {
+        "from": "iface"
+       }
+      },
+      "expr": {
+       "op": "apply_expression_template",
+       "args": [],
+       "name": "kpp_override_nonzero",
+       "bindings": {
+        "K_kpp": {
+         "op": "index",
+         "args": [
+          "Kv",
+          "i"
+         ]
+        },
+        "K_in": {
+         "op": "index",
+         "args": [
+          "Kv_in",
+          "i"
+         ]
+        }
+       }
+      },
+      "args": [
+       "Kv",
+       "Kv_in"
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "cell378_step3600_replace",
+     "description": "Pinned from mom6_kpp.csv row (gi, gj, tod) = (3, 78, 3600), whose KPP-active region is interfaces 2-3 (the shallow mixed layer of this column). Inputs: the incoming Kt_in/Ks_in/Kv_in and the pre-update CVMix values Kd_heat/Kd_salt/Kv, all 76 interfaces. Kt_out at interface 2 pins the replacement branch (Kd_heat nonzero: Kt_out = Kd_heat = 9.18e-4, replacing Kt_in = 2.72e-3) and at interface 76 the pass-through branch (Kd_heat = 0: Kt_out = Kt_in = Kd_int(76) = 0). Ks_out/Kv_out at 2 and 76 pin the same two branches for salt and momentum; the redundant second active interface 3 is dropped. The replacement-branch pins coincide with the Kd_heat/Kd_salt/Kv overrides by construction (the true branch of kpp_override_nonzero returns its first argument): they pin the wiring of the template bindings, and the pass-through pins pin the else branch.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "tolerance": {
+      "rel": 1e-12
+     },
+     "parameter_overrides": {
+      "Kt_in": [
+       0.0025,
+       0.002721836876278671,
+       0.0003398625744625902,
+       1.857838163433473e-05,
+       1.7360478390697586e-05,
+       1.7505337709233038e-05,
+       1.792833662550946e-05,
+       1.7635796320659048e-05,
+       1.7680830040176887e-05,
+       1.8116736000660893e-05,
+       1.8752785005349037e-05,
+       2.1519731158762565e-05,
+       2.1509374517162607e-05,
+       2.2320747640994768e-05,
+       1.939529709855298e-05,
+       1.9377084085639223e-05,
+       3.880354661675348e-05,
+       2.990095024280806e-05,
+       2.2461296622243756e-05,
+       2.5084891508815605e-05,
+       3.081643048291811e-05,
+       3.351945424814085e-05,
+       5.738156759960706e-05,
+       1.7310110208442285e-05,
+       0.0006233019003005899,
+       3.788391634598068e-05,
+       2.6236397244887122e-05,
+       2.86682217778737e-05,
+       3.31851612089607e-05,
+       4.4509580919559e-05,
+       3.964501280180045e-05,
+       5.4642492644260296e-05,
+       0.00013791773057460986,
+       0.00011589758289739704,
+       0.00010073803747919772,
+       0.0002516121732462597,
+       9.36638941838649e-05,
+       8.85210049417561e-05,
+       8.705134083877552e-05,
+       6.542161187709182e-05,
+       7.412710330186976e-05,
+       0.00011129972094269331,
+       0.0002474861247112089,
+       0.0005082217397658594,
+       0.0005410734568146919,
+       0.0029375945027996174,
+       0.000986719506358274,
+       1.7276598896187788e-05,
+       1.7335400094469503e-05,
+       0.00013125717755870222,
+       0.00019802226120328462,
+       0.00041458376866069504,
+       0.00022967936648102342,
+       0.00021269693634595274,
+       0.00035997306887592897,
+       0.0006396456373816936,
+       3.822717290835148e-05,
+       4.052730320887429e-05,
+       4.557171233303339e-05,
+       6.141853054200718e-05,
+       2.1263528727468247e-05,
+       2.157438148833046e-05,
+       2.1932600834962637e-05,
+       2.235002578227098e-05,
+       2.2842800607429218e-05,
+       2.3433527521443913e-05,
+       2.4154854363796886e-05,
+       2.5055753146421876e-05,
+       2.621318009620815e-05,
+       2.775539579441163e-05,
+       2.991326930393077e-05,
+       3.31485386025548e-05,
+       3.853859071500859e-05,
+       6.0089489506441004e-05,
+       6.0089607811646595e-05,
+       0.0
+      ],
+      "Ks_in": [
+       0.0025,
+       0.0027487634139227155,
+       0.0003398625744625902,
+       1.721826231278331e-05,
+       1.7360478390697586e-05,
+       1.7505337709233038e-05,
+       1.792833662550946e-05,
+       1.7635796320659048e-05,
+       1.7680830040176887e-05,
+       1.8116736000660893e-05,
+       1.8752785005349037e-05,
+       2.1519731158762565e-05,
+       2.1509374517162607e-05,
+       2.2320747640994768e-05,
+       1.939529709855298e-05,
+       1.9377084085639223e-05,
+       3.880354661675348e-05,
+       2.990095024280806e-05,
+       2.2461296622243756e-05,
+       2.5084891508815605e-05,
+       3.081643048291811e-05,
+       3.351945424814085e-05,
+       5.60232123808245e-05,
+       1.7310110208442285e-05,
+       0.0006219477662418,
+       3.652079934754307e-05,
+       2.4872923200898634e-05,
+       2.86682217778737e-05,
+       3.31851612089607e-05,
+       4.3146082013739885e-05,
+       3.964501280180045e-05,
+       5.4642492644260296e-05,
+       0.00013655433732196872,
+       0.00011453409348116199,
+       9.937457954199687e-05,
+       0.0002250204677213541,
+       9.231082252495806e-05,
+       8.715750595319372e-05,
+       8.705134083877552e-05,
+       6.542161187709182e-05,
+       7.412710330186976e-05,
+       0.00011129972094269331,
+       0.0002474861247112089,
+       0.0005082217397658594,
+       0.0005410734568146919,
+       0.002958995025302821,
+       0.000986719506358274,
+       1.7276598896187788e-05,
+       1.7335400094469503e-05,
+       0.00012989399089076897,
+       0.00019666371497711462,
+       0.0004060065814332485,
+       0.00022832332345933798,
+       0.0002113065145480539,
+       0.00035997306887592897,
+       0.0006396456373816936,
+       3.0110582095805928e-05,
+       2.2065054468296467e-05,
+       2.4429574554628585e-05,
+       3.440115818778687e-05,
+       2.1263528727468247e-05,
+       2.157438148833046e-05,
+       2.1932600834962637e-05,
+       2.235002578227098e-05,
+       2.2842800607429218e-05,
+       2.3433527521443913e-05,
+       2.4154854363796886e-05,
+       2.5055753146421876e-05,
+       2.621318009620815e-05,
+       2.775539579441163e-05,
+       2.991326930393077e-05,
+       3.31485386025548e-05,
+       3.853859071500859e-05,
+       6.0089489506441004e-05,
+       6.0089607811646595e-05,
+       0.0
+      ],
+      "Kv_in": [
+       0.002671,
+       0.0028129663727710207,
+       0.0004937920866790544,
+       0.00017121484016164538,
+       0.00017136041333529932,
+       0.00017150526566451517,
+       0.00017192821848364395,
+       0.00017163573794686738,
+       0.00017168078784573056,
+       0.00017211668509236453,
+       0.00017275272551027347,
+       0.00017551961304046687,
+       0.00017550928111762242,
+       0.0001763206582456426,
+       0.00017339526229974788,
+       0.00017337705123254713,
+       0.00019280325014584354,
+       0.00018390077898481602,
+       0.00017646122731255294,
+       0.00017908479252901736,
+       0.00018481626371253957,
+       0.00018751925823266833,
+       0.0002100176194342515,
+       0.000171,
+       0.0007759268064638658,
+       0.00019052021703847374,
+       0.00017887282456109684,
+       0.00018266813032983062,
+       0.00018718505817683878,
+       0.000197145949812533,
+       0.00019364492416488316,
+       0.00020864237648024952,
+       0.0002905539347505512,
+       0.0002685338873366081,
+       0.0002533744035471519,
+       0.0003667766678102544,
+       0.00024629711583687463,
+       0.00024115745253446106,
+       0.00024105130007527061,
+       0.0002194215865716013,
+       0.0002281270678877557,
+       0.0002652996321702831,
+       0.0004014857691966603,
+       0.0006622205334782455,
+       0.000695071561615089,
+       0.0030416462304197396,
+       0.0011407137819232401,
+       0.000171,
+       0.000171,
+       0.0002838926179737853,
+       0.0003506577672412396,
+       0.0005594884004202307,
+       0.0003823074678147825,
+       0.0003652853271727235,
+       0.0005139730335728409,
+       0.0007936456345962831,
+       0.000183632333020285,
+       0.0001745364977222552,
+       0.00017475052683008132,
+       0.00017499116351356726,
+       0.0001752635287274638,
+       0.00017557438148832626,
+       0.0001759326008349587,
+       0.0001763500257822673,
+       0.0001768428006074258,
+       0.00017743352752144082,
+       0.00017815485436379412,
+       0.00017905575314641946,
+       0.00018021318009620607,
+       0.00018175539579440994,
+       0.00018391326930392948,
+       0.00018714853860255388,
+       0.00019253859071500804,
+       0.0002140894895064407,
+       0.0002140895756855059,
+       0.000171
+      ],
+      "Kd_heat": [
+       0.0,
+       0.000918247342468442,
+       0.00018833998264060838,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "Kd_salt": [
+       0.0,
+       0.000918247342468442,
+       0.00018833998264060838,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "Kv": [
+       0.0,
+       0.000918247342468442,
+       0.00018833998264060838,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "assertions": [
+      {
+       "variable": "Kt_out",
+       "time": 0.0,
+       "expected": 0.000918247342468442,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kt_out",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Ks_out",
+       "time": 0.0,
+       "expected": 0.000918247342468442,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Ks_out",
+       "time": 0.0,
+       "expected": 0.0,
+       "coords": {
+        "iface": 76
+       }
+      },
+      {
+       "variable": "Kv_out",
+       "time": 0.0,
+       "expected": 0.000918247342468442,
+       "coords": {
+        "iface": 2
+       }
+      },
+      {
+       "variable": "Kv_out",
+       "time": 0.0,
+       "expected": 0.000171,
+       "coords": {
+        "iface": 76
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

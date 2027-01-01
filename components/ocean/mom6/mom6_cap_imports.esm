@@ -1,0 +1,422 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "mom6_cap_imports",
+  "description": "The MOM6 nuopc-cap import transforms (stage 2 of the EqESM project; stage-1 boundary I of stage1/runs/MOM6_LANE.md): the per-column mapping of mom_import in components/mom/MOM6/config_src/drivers/nuopc_cap/mom_cap_methods.F90 from the mediator ocean exports (Foxx_*/Faxa_*/Fioi_*) to the coupler fields MOM6 consumes (ice_ocean_boundary, the x_in vector gathered by the driver), with the med2mod_areacor = mesh_areas/model_areas area correction of mom_cap.F90:1345 applied to every flux import (state_getimport with areacor=med2mod_areacor, F90:114-204, 213-314 and 471-491) and the wind-stress rotation from true zonal/meridional to the local coordinates of F90:165-175. The p/u10_sqr/ice_fraction imports are NOT scaled (Sa_pslv F90:114, Si_ifrac F90:506-508, So_duu10n F90:514-516) and are therefore not part of this component: they pass from the mediator to the surface forcing unmapped (coupled directly in m9_ocn_flux.esm). The 14 identical scalings (import = areacor x export) are factored as ONE law: the expression template med2mod_areacor_scaled below, applied once per field. A single equation over a field index set is impossible here: the 14 fields carry four different units (Pa, W/m2, kg/m2/s) and an array variable has one unit, so the reviewer-sanctioned alternative of one template applied per field is used instead. The two wind-stress imports carry the additional rotation law (u_flux/v_flux equations below), which reduces to the identity for cos_rot = 1, sin_rot = 0 (all traced cells of the C_JRA_t62 reference case lie south of the tripole fold). This file has NO tests, deliberately: every MomCap output is either areacor-scaled or a copy of an input under the identity rotation, and med2mod_areacor is not a dump column (the mediator mesh cell areas are not dumped; the MOM6 model areas ARE - IareaT of mom6_continuity.csv, same cells and run - so only the mesh side was missing, see README-m9-ocn-flux.md and the G9 row of stage3/README-eqesm.md). The mesh side is supplied by the G9 lane: grid_metrics.esm pins the law med2mod_areacor_ocn = area_mesh_sr*R^2/AreaT per element at rel 1e-12 against the m9 pilot's derived areacor (the t_flux/Foxx_sen ratio at the 12 traced cells, stage3/m9_ocn_flux_pilot/results.txt) and the mesh steradian areas of tx2_3v2_230415_ESMFmesh.nc, and the stage-3 orchestration wires the GridMetrics value into this areacor parameter on the single-cell skeleton. The scaling law is also verified as a dump-consistency check (areacor per cell constant over all 144 rows to ~2e-16) by stage1/analysis/extract_m9_ocn_flux_rows.py, and the M9 subassembly couples the cap between the merge exports and the surface forcing by reference. The file exists separately because the cap transform is a stage-1 boundary law of its own (boundary I), mounted by reference into m9_ocn_flux.esm and, at stage 3, into eqesm.esm.",
+  "tags": [
+   "eqesm:stage2",
+   "ocean",
+   "mom6",
+   "cap"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "MOM6 (Modular Ocean Model 6), ESCOMP/CESM components/mom (dev/ncar_260909; instrumented fork stage1/EqESM-cesm-mom6 branch instrument/mom6-dumps, reference run C_JRA_t62_mom6_inst) - the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   },
+   {
+    "citation": "EarthSciModels - the authoritative .esm corpus this component lives in.",
+    "url": "https://github.com/EarthSciML/EarthSciModels"
+   }
+  ],
+  "license": "MIT"
+ },
+ "models": {
+  "MomCap": {
+   "variables": {
+    "Foxx_taux": {
+     "type": "parameter",
+     "units": "Pa",
+     "default": 0.0
+    },
+    "Foxx_tauy": {
+     "type": "parameter",
+     "units": "Pa",
+     "default": 0.0
+    },
+    "Foxx_swnet_vdr": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0
+    },
+    "Foxx_swnet_vdf": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0
+    },
+    "Foxx_swnet_idr": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0
+    },
+    "Foxx_swnet_idf": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0
+    },
+    "Foxx_lwnet": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0
+    },
+    "Foxx_sen": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0
+    },
+    "Foxx_evap": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0
+    },
+    "Faxa_rain": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0
+    },
+    "Faxa_snow": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0
+    },
+    "Foxx_rofl": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0
+    },
+    "Foxx_rofi": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0
+    },
+    "Fioi_salt": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0
+    },
+    "Fioi_melth": {
+     "type": "parameter",
+     "units": "W/m^2",
+     "default": 0.0
+    },
+    "Fioi_meltw": {
+     "type": "parameter",
+     "units": "kg/m^2/s",
+     "default": 0.0
+    },
+    "areacor": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0,
+     "description": "the med2mod_areacor area correction of mom_cap.F90:1338-1346 (mesh_areas/model_areas with model_areas = AreaT/Rad_Earth_L^2, Rad_Earth_L = RAD_EARTH = 6371220.0): the law is pinned per element in grid_metrics.esm (G9, med2mod_areacor_ocn, against the m9 pilot's derived areacor at rel 1e-12), and the stage-3 orchestration wires the GridMetrics value into this parameter, [-]"
+    },
+    "cos_rot": {
+     "type": "parameter",
+     "units": "1",
+     "default": 1.0
+    },
+    "sin_rot": {
+     "type": "parameter",
+     "units": "1",
+     "default": 0.0
+    },
+    "u_flux": {
+     "type": "unknown",
+     "units": "Pa"
+    },
+    "v_flux": {
+     "type": "unknown",
+     "units": "Pa"
+    },
+    "sw_vis_dir": {
+     "type": "unknown",
+     "units": "W/m^2"
+    },
+    "sw_vis_dif": {
+     "type": "unknown",
+     "units": "W/m^2"
+    },
+    "sw_nir_dir": {
+     "type": "unknown",
+     "units": "W/m^2"
+    },
+    "sw_nir_dif": {
+     "type": "unknown",
+     "units": "W/m^2"
+    },
+    "lw_flux": {
+     "type": "unknown",
+     "units": "W/m^2"
+    },
+    "t_flux": {
+     "type": "unknown",
+     "units": "W/m^2"
+    },
+    "q_flux": {
+     "type": "unknown",
+     "units": "kg/m^2/s"
+    },
+    "lprec": {
+     "type": "unknown",
+     "units": "kg/m^2/s"
+    },
+    "fprec": {
+     "type": "unknown",
+     "units": "kg/m^2/s"
+    },
+    "lrunoff": {
+     "type": "unknown",
+     "units": "kg/m^2/s"
+    },
+    "frunoff": {
+     "type": "unknown",
+     "units": "kg/m^2/s"
+    },
+    "salt_flux": {
+     "type": "unknown",
+     "units": "kg/m^2/s"
+    },
+    "seaice_melt_heat": {
+     "type": "unknown",
+     "units": "W/m^2"
+    },
+    "seaice_melt": {
+     "type": "unknown",
+     "units": "kg/m^2/s"
+    }
+   },
+   "expression_templates": {
+    "med2mod_areacor_scaled": {
+     "description": "The med2mod_areacor scaling of one flux import (state_getimport with areacor=med2mod_areacor, mom_cap_methods.F90:114-204, 213-314, 471-491; med2mod_areacor = mesh_areas/model_areas of mom_cap.F90:1345): import = areacor x export. The 14 identical scalings of the cap are this one law applied per field (a single array equation over a field index set is impossible: the 14 fields carry four units - Pa, W/m2, kg/m2/s - and an array variable has one unit).",
+     "params": [
+      "x"
+     ],
+     "body": {
+      "op": "*",
+      "args": [
+       "areacor",
+       "x"
+      ]
+     }
+    }
+   },
+   "equations": [
+    {
+     "lhs": "u_flux",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "areacor",
+       {
+        "op": "-",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "cos_rot",
+           "Foxx_taux"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "sin_rot",
+           "Foxx_tauy"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "v_flux",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "areacor",
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "cos_rot",
+           "Foxx_tauy"
+          ]
+         },
+         {
+          "op": "*",
+          "args": [
+           "sin_rot",
+           "Foxx_taux"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "sw_vis_dir",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Foxx_swnet_vdr"
+      }
+     }
+    },
+    {
+     "lhs": "sw_vis_dif",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Foxx_swnet_vdf"
+      }
+     }
+    },
+    {
+     "lhs": "sw_nir_dir",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Foxx_swnet_idr"
+      }
+     }
+    },
+    {
+     "lhs": "sw_nir_dif",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Foxx_swnet_idf"
+      }
+     }
+    },
+    {
+     "lhs": "lw_flux",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Foxx_lwnet"
+      }
+     }
+    },
+    {
+     "lhs": "t_flux",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Foxx_sen"
+      }
+     }
+    },
+    {
+     "lhs": "q_flux",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Foxx_evap"
+      }
+     }
+    },
+    {
+     "lhs": "lprec",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Faxa_rain"
+      }
+     }
+    },
+    {
+     "lhs": "fprec",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Faxa_snow"
+      }
+     }
+    },
+    {
+     "lhs": "lrunoff",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Foxx_rofl"
+      }
+     }
+    },
+    {
+     "lhs": "frunoff",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Foxx_rofi"
+      }
+     }
+    },
+    {
+     "lhs": "salt_flux",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Fioi_salt"
+      }
+     }
+    },
+    {
+     "lhs": "seaice_melt_heat",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Fioi_melth"
+      }
+     }
+    },
+    {
+     "lhs": "seaice_melt",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "med2mod_areacor_scaled",
+      "bindings": {
+       "x": "Fioi_meltw"
+      }
+     }
+    }
+   ],
+   "tests": []
+  }
+ }
+}

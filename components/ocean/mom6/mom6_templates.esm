@@ -1,5 +1,5 @@
 {
- "esm": "1.3.0",
+ "esm": "2.0.0",
  "metadata": {
   "name": "mom6_templates",
   "description": "Expression-template library for the MOM6 equation of state (stage 2 of the EqESM project): the Wright 1997 full-range in-situ density law rho(T,S,p) and its analytic partial derivatives drho/dT, drho/dS, transcribed exactly from MOM_EOS_Wright_full.F90 (MOM6 dev/ncar_260909 @301879336, fork stage1/EqESM-cesm-mom6 branch instrument/mom6-dumps) and shared by the mom6_eos.esm component. The surface-forcing component mom6_surface_forcing.esm (a separate EqESM stage-2 lane, not part of this port) additionally binds masked_pair_average, the AGRID h-point stress average (a + mask*a_neighbor)/(1 + mask) of mom_surface_forcing_nuopc.F90:943-951 (the taux/tauy stencils). The law (Wright, JPO 1997, 'A new salinity equation of state'; a fit to UNESCO EOS-80 valid for -2 < theta < 40 degC, 0 < S < 40 PSU, 0 < p < 1e8 Pa) is rho = (p + p0)/(lambda + al0*(p + p0)) with the three polynomials al0 = a0 + (a1*T + a2*S), p0 = b0 + (b4*S + T*(b1 + (T*(b2 + b3*T) + b5*S))) and lambda = c0 + (c4*S + T*(c1 + (T*(c2 + c3*T) + c5*S))) (density_elem_Wright_full, MOM_EOS_Wright_full.F90:86-89; constants a0..c5 at F90:23-37, each with the Fortran's own units comment: a0 [m3 kg-1], a1 [m3 kg-1 degC-1], a2 [m3 kg-1 PSU-1], b0..b5 [Pa, Pa degC-1, Pa degC-2, Pa degC-3, Pa PSU-1, Pa degC-1 PSU-1], c0..c5 [m2 s-2, m2 s-2 degC-1, m2 s-2 degC-2, m2 s-2 degC-3, m2 s-2 PSU-1, m2 s-2 degC-1 PSU-1]). The derivatives (calculate_density_derivs_elem_Wright_full, F90:194-202) are the Fortran's hand-coded formulas I_denom2*(lambda*dp0/dT - (p+p0)*((p+p0)*a1 + dlambda/dT)) and I_denom2*(lambda*dp0/dS - (p+p0)*((p+p0)*a2 + dlambda/dS)) with I_denom2 = 1/(lambda + al0*(p+p0))^2; they are transcribed here rather than written as symbolic D(rho, T)/D(rho, S) because in esm 1.3.0 the D operator is a rewrite-target for discretization stencils (esm-spec \u00a74.2 / \u00a79.6.8) and is rejected by the CLI 0.7.0 evaluator for algebraic expressions ('unlowered_operator: rewrite-target operator D reached evaluation without being lowered to a stencil by a rewrite rule'). The polynomial templates (wright_alpha0 and the shared wright_poly, applied with the b- and c-coefficients for p0 and lambda) are the shared sub-laws of both the density and its derivatives; the consuming component binds the 15 coefficients (declared there as named parameters with units, values from MOM_EOS_Wright_full.F90:23-37) and the state T [degC], S [ppt], p [Pa] at the call sites. All templates are match-less and invoked by name via apply_expression_template; the only dependencies among them are the model-level intermediate bindings (al0, p0, lambda are computed once by the component and passed to the density and derivative templates), so the body-reference DAG is acyclic (esm-spec 9.7.3).",
@@ -780,7 +780,7 @@
    }
   },
   "interface_entrainment": {
-   "description": "MOM6 interface entrainment of the implicit vertical tracer diffusion (MOM_diabatic_driver.F90:1728-1739: ent = dt * Kd / (dz_neglect + 0.5*(dz(k-1)+dz(k))), with ent = 0 on the two boundary faces). On the esd column (lev 1 = bottom, lev_nodes 1 = bottom face) the law is ent[nlev] = dt*Kd[nlev]/dz_int for 1 < nlev < nlev_max and 0 on the faces. The interface spacing is taken as 0.5*(ze[nlev+1]-ze[nlev-1]) rather than zc[nlev]-zc[nlev-1]: the cell-center form 0.5*(ze[nlev]+ze[nlev+1]) rounds at the column-depth magnitude of ze (~1e-13 m at 743 m depth) and spoils the deep ~1e-3 m spacings by ~1e-10 relative, while the ze-difference is an exact subtraction that reproduces the dumped ent to ~4e-16. Neighbor indices are bounded before taking the difference so eager evaluation stays in range at both faces. 'zero' is a units-free scalar for the boundary branches (the cam idiom), and nlev_max = NLEV+1 must be supplied by the caller.",
+   "description": "MOM6 interface entrainment of the implicit vertical tracer diffusion (MOM_diabatic_driver.F90:1728-1739: ent = dt * Kd / (dz_neglect + 0.5*(dz(k-1)+dz(k))), with ent = 0 on the two boundary faces). On the esd column (lev 1 = bottom, lev_nodes 1 = bottom face) the law is ent[nlev] = dt*Kd[nlev]/dz_int for 1 < nlev < nlev_max and 0 on the faces. The interface spacing is taken as 0.5*(ze[nlev+1]-ze[nlev-1]) rather than zc[nlev]-zc[nlev-1]: the cell-center form 0.5*(ze[nlev]+ze[nlev+1]) rounds at the column-depth magnitude of ze (~1e-13 m at 743 m depth) and spoils the deep ~1e-3 m spacings by ~1e-10 relative, while the ze-difference is an exact subtraction that reproduces the dumped ent to ~4e-16. 'zero' is a units-free scalar for the boundary branches (the cam idiom), and nlev_max = NLEV+1 must be supplied by the caller.",
    "params": [
     "Kd",
     "dt",
@@ -860,16 +860,10 @@
                "args": [
                 "ze",
                 {
-                 "op": "min",
+                 "op": "+",
                  "args": [
-                  {
-                   "op": "+",
-                   "args": [
-                    "nlev",
-                    1
-                   ]
-                  },
-                  "nlev_max"
+                  "nlev",
+                  1
                  ]
                 }
                ]
@@ -879,15 +873,9 @@
                "args": [
                 "ze",
                 {
-                 "op": "max",
+                 "op": "-",
                  "args": [
-                  {
-                   "op": "-",
-                   "args": [
-                    "nlev",
-                    1
-                   ]
-                  },
+                  "nlev",
                   1
                  ]
                 }
@@ -906,7 +894,7 @@
    }
   },
   "tridiagonal_residual": {
-   "description": "Residual of the MOM6 implicit vertical tracer diffusion tridiagonal system (MOM_tracer_diabatic.F90:384-413, the no-sink branch): h_k (u'_k - u_k) - ent_k (u'_{k-1} - u'_k) - ent_{k+1} (u'_{k+1} - u'_k) = 0, i.e. dz[nlev]*(u[nlev]-u0[nlev]) - ent[nlev]*(u[nlev-1]-u[nlev]) - ent[nlev+1]*(u[nlev+1]-u[nlev]) on the esd column, with the out-of-range boundary terms zeroed (the neighbor gathers are bounded for eager evaluation). Units-polymorphic: pass a units-free 'zero' for the boundary branches; ent comes from interface_entrainment. nlev_max = NLEV must be supplied by the caller.",
+   "description": "Residual of the MOM6 implicit vertical tracer diffusion tridiagonal system (MOM_tracer_diabatic.F90:384-413, the no-sink branch): h_k (u'_k - u_k) - ent_k (u'_{k-1} - u'_k) - ent_{k+1} (u'_{k+1} - u'_k) = 0, i.e. dz[nlev]*(u[nlev]-u0[nlev]) - ent[nlev]*(u[nlev-1]-u[nlev]) - ent[nlev+1]*(u[nlev+1]-u[nlev]) on the esd column, with the out-of-range boundary terms zeroed (ent is 0 on the faces anyway; the guards keep the neighbor indices in range). Units-polymorphic: pass a units-free 'zero' for the boundary branches; ent comes from interface_entrainment. nlev_max = NLEV+1 must be supplied by the caller.",
    "params": [
     "dz",
     "ent",
@@ -999,15 +987,9 @@
                "args": [
                 "u",
                 {
-                 "op": "max",
+                 "op": "-",
                  "args": [
-                  {
-                   "op": "-",
-                   "args": [
-                    "nlev",
-                    1
-                   ]
-                  },
+                  "nlev",
                   1
                  ]
                 }
@@ -1063,16 +1045,10 @@
              "args": [
               "u",
               {
-               "op": "min",
+               "op": "+",
                "args": [
-                {
-                 "op": "+",
-                 "args": [
-                  "nlev",
-                  1
-                 ]
-                },
-                "nlev_max"
+                "nlev",
+                1
                ]
               }
              ]
@@ -1205,6 +1181,311 @@
          "X_before",
          "i"
         ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "pair_harmonic_mean": {
+   "description": "Harmonic mean of a velocity-point's two adjacent layer thicknesses / geometric spacings (vertvisc_coef, MOM_vert_friction.F90:1418-1423): h_harm = 2*h(i,j,k)*h(i+1,j,k)/(h(i,j,k)+h(i+1,j,k)+h_neglect) and dz_harm(k) with dz_neglect (F90:1421), the velocity-point thickness the z_i boundary-layer prefix sums in the vertical-friction coupling chain. Applied twice in mom6_vertvisc_core.esm: h_harm with (h_c, h_nb, h_neglect) and dz_harm with (dz_c, dz_nb, dz_neglect). The bare index nlev is the layer index of the enclosing faq.",
+   "params": [
+    "x",
+    "y",
+    "neglect"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "const",
+        "args": [],
+        "value": 2.0,
+        "units": "1"
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "index",
+          "args": [
+           "x",
+           "nlev"
+          ]
+         },
+         {
+          "op": "index",
+          "args": [
+           "y",
+           "nlev"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "index",
+          "args": [
+           "x",
+           "nlev"
+          ]
+         },
+         {
+          "op": "index",
+          "args": [
+           "y",
+           "nlev"
+          ]
+         }
+        ]
+       },
+       "neglect"
+      ]
+     }
+    ]
+   }
+  },
+  "pair_arithmetic_mean": {
+   "description": "Arithmetic mean of a velocity-point's two adjacent layer thicknesses / geometric spacings (vertvisc_coef, MOM_vert_friction.F90:1419-1423): h_arith = 0.5*(h(i+1,j,k)+h(i,j,k)) and dz_arith with dz(i,j,k)/dz(i+1,j,k), the non-upwinded velocity-point thickness of the vertical-friction coupling chain. Applied twice in mom6_vertvisc_core.esm: h_arith with (h_c, h_nb) and dz_arith with (dz_c, dz_nb). The bare index nlev is the layer index of the enclosing faq.",
+   "params": [
+    "x",
+    "y"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     {
+      "op": "const",
+      "args": [],
+      "value": 0.5,
+      "units": "1"
+     },
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "index",
+        "args": [
+         "x",
+         "nlev"
+        ]
+       },
+       {
+        "op": "index",
+        "args": [
+         "y",
+         "nlev"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "botfn_law": {
+   "description": "The BBL-influence function of the vertical-friction coupling chain (vertvisc_coef / find_coupling_coef, MOM_vert_friction.F90:1468-1470, 470, 493): botfn = 1/(1 + 0.09*z2^6), z2 the height above the bottom normalized by the BBL thickness, 1 at the bottom and small far from it. Applied twice in mom6_vertvisc_core.esm: botfn_lev over the layers at z2 = z_i(nlev+1) (the upwind-blend weight of the velocity-point thickness) and botfn over the interfaces at z2 = z_i(nlev) (the kv_bbl blend of find_coupling_coef). The bare index nlev is the layer/interface index of the enclosing faq.",
+   "params": [
+    "z"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "const",
+      "args": [],
+      "value": 1.0,
+      "units": "1"
+     },
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.09,
+          "units": "1"
+         },
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "index",
+            "args": [
+             "z",
+             "nlev"
+            ]
+           },
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "index",
+              "args": [
+               "z",
+               "nlev"
+              ]
+             },
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "index",
+                "args": [
+                 "z",
+                 "nlev"
+                ]
+               },
+               {
+                "op": "*",
+                "args": [
+                 {
+                  "op": "index",
+                  "args": [
+                   "z",
+                   "nlev"
+                  ]
+                 },
+                 {
+                  "op": "*",
+                  "args": [
+                   {
+                    "op": "index",
+                    "args": [
+                     "z",
+                     "nlev"
+                    ]
+                   },
+                   {
+                    "op": "index",
+                    "args": [
+                     "z",
+                     "nlev"
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "upwind_harmonic_blend": {
+   "description": "The upwind-biased velocity-point thickness blend (vertvisc_coef, MOM_vert_friction.F90:1464-1474, the HARMONIC_VISC=False branch): hvel(k) = h_arith, and when u(k)*h_delta(k) > 0 (flow from the thinner into the thicker side of a step) hvel(k) = (1-botfn)*h_arith + botfn*h_harm with botfn = botfn_law(z_i(k+1)) - the arithmetic mean blended toward the harmonic mean near the bottom - written as h_arith + botfn*(h_harm - h_arith). Applied twice in mom6_vertvisc_core.esm: hvel with (h_arith, h_harm) and dz_vel with (dz_arith, dz_harm). The bare index nlev is the layer index of the enclosing faq.",
+   "params": [
+    "arith",
+    "harm",
+    "botfn",
+    "u0",
+    "h_delta"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     {
+      "op": "index",
+      "args": [
+       "arith",
+       "nlev"
+      ]
+     },
+     {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "index",
+            "args": [
+             "u0",
+             "nlev"
+            ]
+           },
+           {
+            "op": "index",
+            "args": [
+             "h_delta",
+             "nlev"
+            ]
+           }
+          ]
+         },
+         {
+          "op": "const",
+          "args": [],
+          "value": 0.0,
+          "units": "m^2/s"
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "index",
+          "args": [
+           "botfn",
+           "nlev"
+          ]
+         },
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "index",
+            "args": [
+             "harm",
+             "nlev"
+            ]
+           },
+           {
+            "op": "index",
+            "args": [
+             "arith",
+             "nlev"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "m"
        }
       ]
      }

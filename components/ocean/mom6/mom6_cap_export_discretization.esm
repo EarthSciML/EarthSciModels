@@ -1,0 +1,375 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "mom6_cap_export_discretization",
+  "description": "Mixed local/upstream discretization rules for the MOM6 ocean-cap export lane (stage 2 of the EqESM project; the ssh-slope half of stage1/runs/MOM6_LANE.md boundary E): the two horizontal axes of the traced surface box (the cell axis i, N_I = 8 columns of the tx2_3v2 grid's global T cells gi = 1..8, and the cell axis j, N_J = 5 rows gj = 77..81; local box coordinates i = gi, j = gj - 76) and the two cell-centered PLM-slope rules mom6_cap_export_slope_x/y that lower the ssh gradient D(ssh, x) / D(ssh, y) to the exact difference quotient of mom_export in mom_cap_methods.F90:756-810. The laws are factored as one template per law, the five CESM-agnostic ones now living upstream in EarthSciDiscretizations (grids/mom6_cgrid/stencils/) and imported here at the esm-spec 9.7.7 renaming edge onto their local names: mom6_plm_edge_slope -> mom6_cap_export_slpx_l (the masked west-edge quotient with the mask multiplying the whole difference - the x-branch of the reference code is exactly the intended law; the stencil was reshaped upstream from mom6_plm_slope_x_l to the one-law mom6_plm_edge_slope, params f_c/f_w/m_w renamed to f_hi/f_lo/m), mom6_plm_slope_center -> mom6_cap_export_slp_center (slp_C = 0.5*(slp_L + slp_R)), mom6_plm_slope_mag -> mom6_cap_export_slp_mag (the Lin (1994) Eq. B2 magnitude, the slp_c-parametrized ESD form), mom6_plm_slope_sign -> mom6_cap_export_slp_sign and mom6_plm_slope_gate -> mom6_cap_export_slp_gate (the PCM gate) - the composites below bind the imported params (f_hi/f_lo/m for the west-edge quotient, f_m1/f_0/f_p1 for the magnitude). The CESM-specific forms stay local: mom6_cap_export_slpx_r and mom6_cap_export_slpy_l/_r (the west/east faces in x and the south/north faces in y, weighted by the C-grid edge masks mcu/mcv; the y-branch transcribes the reference code's precedence exactly - the mask multiplies only the second term of the difference, F90:798-799, and the slp_R mask checks read the neighbor-face masks mcu(i+1,j)/mcv(i,j+1), F90:795/799, the check-index quirk of bugs.md #48 - ACTIVE on this trace: at (3,78) the open east face (mcu_e = 1) with a nonzero ssh difference is zeroed because the check reads mcu(4,78) = 0, cell (5,78) being land, so dhdx(3,78) = 0 exactly as the as-written law gives), the centered difference mom6_cap_export_slp_center slp_C = 0.5*(slp_L + slp_R), the Lin (1994) Eq. B2 monotonic magnitude mom6_cap_export_slp_mag = min(|slp_C|, 2*min(ssh_0 - u_min, u_max - ssh_0)) with u_min/u_max over the 3-cell stencil (the same law as the MOM6 PPM reconstruction center slope, MOM_continuity_PPM.F90:2403-2405, and the ESD mom6_ppm_slope_mag stencil of grids/mom6_cgrid/stencils/, which differs only in that the ESD form gates on the product of the three cell masks while the cap gates on the product of the two edge slopes and zeros the masked edges individually), the sign restoration mom6_cap_export_slp_sign (the Fortran SIGN(min(...), slp_C)), and the PCM gate mom6_cap_export_slp_gate (slope = 0 when slp_L*slp_R <= 0, no reconstruction at stencil extrema). Each rule body composes the templates over the traced cells only (the interior region i = 2..N_I-1, j = 2..N_J-1, the 12 traced PET-0 cells gi = 2..7, gj = 78..80) and multiplies by the cell metric idxT/idyT (US%L_to_m*G%IdxT/IdyT, the 1/dx and 1/dy in m-1; US%m_to_L*IdxT of the Fortran is IdxT in m-1 for the unit rescale of the reference run) and the T-cell mask maskT; the box boundary rows/columns (i = 1, i = N_I, j = 1, j = N_J) are the stencil-supply cells whose ssh/mask values the traced stencils read but whose own slopes are not part of the traced data, so the rules emit the explicit value 0.0 there (never asserted). FREE-NAME CONTRACT (resolved in the consuming model, as in grids/mom6_cgrid/grid.esm): the rules read the [i,j] fields ssh (the halo-updated sea_lev, [m]), mcu/mcv (the C-grid edge masks, [-]), maskT (the T-cell mask, [-]) and idxT/idyT (the cell metrics, [m-1]) by bare name; the consuming ./mom6_cap_exports.esm declares them from the stage-1 dumps. The consuming model spells the two equations dhdx = D(ssh, x) and dhdy = D(ssh, y); the rules' where clause requires the ssh operand to be a declared [i,j] field.",
+  "license": "MIT",
+  "tags": [
+   "esd:rule",
+   "family:mom6_cgrid",
+   "grid:mom6_cap_export_box",
+   "op:grad",
+   "order:1",
+   "stencil_width:1",
+   "bc:wall",
+   "spec:9.6.8"
+  ],
+  "created": "2026-12-13T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "MOM6 (dev/ncar_260909), components/mom/MOM6/config_src/drivers/nuopc_cap/mom_cap_methods.F90 mom_export :756-810 (the PLM-limited ssh slope; the same Lin-1994 limiter as MOM_continuity_PPM.F90:2403-2405)."
+   },
+   {
+    "citation": "Lin, S.-J. (1994). A nearly conservative flux-reconstruction scheme. Monthly Weather Review, 122(5), 994-1011. (Eq. B2, the monotonic slope constraint.)"
+   },
+   {
+    "citation": "Adcroft, A., Anderson, W., Balaji, V., Blastoch, A., Bushuk, M., Dufour, C. O., ... & Zhang, R. (2019). The GFDL global ocean and sea ice model OM4.0: Model description and simulation features. Journal of Advances in Modeling Earth Systems, 11(10), 3167-3211."
+   }
+  ]
+ },
+ "metaparameters": {
+  "N_I": {
+   "type": "integer",
+   "default": 8,
+   "description": "Number of T cells along the box x axis: the 8 columns of the traced surface box, the global T cells gi = 1..8 of the tx2_3v2 grid (the stencil union of the 12 traced cells gi = 2..7), [-]"
+  },
+  "N_J": {
+   "type": "integer",
+   "default": 5,
+   "description": "Number of T cells along the box y axis: the 5 rows gj = 77..81 (the stencil union of the traced rows gj = 78..80), [-]"
+  }
+ },
+ "index_sets": {
+  "i": {
+   "kind": "interval",
+   "size": "N_I"
+  },
+  "j": {
+   "kind": "interval",
+   "size": "N_J"
+  }
+ },
+ "expression_template_imports": [
+  {
+   "ref": "${ESD_ROOT}/grids/mom6_cgrid/stencils/mom6_plm_edge_slope.esm",
+   "rename": {"mom6_plm_edge_slope": "mom6_cap_export_slpx_l"}
+  },
+  {
+   "ref": "${ESD_ROOT}/grids/mom6_cgrid/stencils/mom6_plm_slope_center.esm",
+   "rename": {"mom6_plm_slope_center": "mom6_cap_export_slp_center"}
+  },
+  {
+   "ref": "${ESD_ROOT}/grids/mom6_cgrid/stencils/mom6_plm_slope_mag.esm",
+   "rename": {"mom6_plm_slope_mag": "mom6_cap_export_slp_mag"}
+  },
+  {
+   "ref": "${ESD_ROOT}/grids/mom6_cgrid/stencils/mom6_plm_slope_sign.esm",
+   "rename": {"mom6_plm_slope_sign": "mom6_cap_export_slp_sign"}
+  },
+  {
+   "ref": "${ESD_ROOT}/grids/mom6_cgrid/stencils/mom6_plm_slope_gate.esm",
+   "rename": {"mom6_plm_slope_gate": "mom6_cap_export_slp_gate"}
+  }
+ ],
+ "expression_templates": {
+  "mom6_cap_export_slpx_r": {
+   "params": ["ssh_c", "ssh_e", "mcu_e", "mcu_e2"],
+   "description": "The east-edge difference quotient of the zonal slope (mom_cap_methods.F90:783-785): slp_R = (ssh(i+1,j) - ssh(i,j)) * mcu(i,j), zeroed when the code's mask-check index mcu(i+1,j) is 0 (the check-index quirk of bugs.md #48 - ACTIVE on this trace at (3,78), (5,79) and (6,80), where the open multiplier face is zeroed by the closed neighbor-face check, dhdx = 0).",
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {"op": "==", "args": ["mcu_e2", 0.0]},
+     0.0,
+     {"op": "*", "args": [{"op": "-", "args": ["ssh_e", "ssh_c"]}, "mcu_e"]}
+    ]
+   }
+  },
+  "mom6_cap_export_slpy_l": {
+   "params": ["ssh_c", "ssh_s", "mcv_s"],
+   "description": "The south-edge difference quotient of the meridional slope, transcribed exactly as written (mom_cap_methods.F90:798-799): slp_L = ssh(i,j) - ssh(i,j-1) * mcv(i,j-1) - the mask multiplies only the second term - zeroed when the edge mask is 0 (the follow-up check of F90:799).",
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {"op": "==", "args": ["mcv_s", 0.0]},
+     0.0,
+     {"op": "-", "args": ["ssh_c", {"op": "*", "args": ["ssh_s", "mcv_s"]}]}
+    ]
+   }
+  },
+  "mom6_cap_export_slpy_r": {
+   "params": ["ssh_c", "ssh_n", "mcv_n", "mcv_n2"],
+   "description": "The north-edge difference quotient of the meridional slope, transcribed exactly as written (mom_cap_methods.F90:800-801): slp_R = ssh(i,j+1) - ssh(i,j) * mcv(i,j), zeroed when the code's mask-check index mcv(i,j+1) is 0 (the check-index quirk of bugs.md #48; inert on this trace - the traced y-stencils are mask-consistent - but kept for an exact replay).",
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {"op": "==", "args": ["mcv_n2", 0.0]},
+     0.0,
+     {"op": "-", "args": ["ssh_n", {"op": "*", "args": ["ssh_c", "mcv_n"]}]}
+    ]
+   }
+  },
+  "mom6_cap_export_slope_x": {
+   "params": ["ssh"],
+   "priority": 10,
+   "match": {
+    "op": "D",
+    "args": ["ssh"],
+    "wrt": "x"
+   },
+   "where": {
+    "ssh": {
+     "shape": ["i", "j"]
+    }
+   },
+   "description": "The zonal PLM-limited ssh slope of mom_export (mom_cap_methods.F90:780-795) lowered on the traced cells: dhdx = maskT * idxT * slp_gate(slp_L, slp_R, slp_sign(slp_C, slp_mag(slp_C, ssh stencil))) with slp_L = slpx_l(ssh(i,j), ssh(i-1,j), mcu(i-1,j)) and slp_R = slpx_r(ssh(i,j), ssh(i+1,j), mcu(i,j), mcu(i+1,j)) - the exact masked edge quotients, centered difference, Lin-1994 limiter, sign and PCM gate laws above. The boundary strips (i = 1, i = N_I, j = 1, j = N_J) carry the explicit value 0.0 (stencil-supply cells, not part of the traced data).",
+   "body": {
+    "op": "makearray",
+    "args": [],
+    "regions": [
+     [[2, {"op": "-", "args": ["N_I", 1]}], [2, {"op": "-", "args": ["N_J", 1]}]],
+     [[1, 1], [1, "N_J"]],
+     [["N_I", "N_I"], [1, "N_J"]],
+     [[2, {"op": "-", "args": ["N_I", 1]}], [1, 1]],
+     [[2, {"op": "-", "args": ["N_I", 1]}], ["N_J", "N_J"]]
+    ],
+    "values": [
+     {
+      "op": "faq",
+      "output_idx": ["i", "j"],
+      "args": ["ssh", "mcu", "maskT", "idxT"],
+      "ranges": {
+       "i": [2, {"op": "-", "args": ["N_I", 1]}],
+       "j": [2, {"op": "-", "args": ["N_J", 1]}]
+      },
+      "expr": {
+       "op": "*",
+       "args": [
+        {"op": "index", "args": ["maskT", "i", "j"]},
+        {
+         "op": "*",
+         "args": [
+          {"op": "index", "args": ["idxT", "i", "j"]},
+          {
+           "op": "apply_expression_template",
+           "args": [],
+           "name": "mom6_cap_export_slp_gate",
+           "bindings": {
+            "slp_l": {
+             "op": "apply_expression_template",
+             "args": [],
+             "name": "mom6_cap_export_slpx_l",
+             "bindings": {
+              "f_hi": {"op": "index", "args": ["ssh", "i", "j"]},
+              "f_lo": {"op": "index", "args": ["ssh", {"op": "-", "args": ["i", 1]}, "j"]},
+              "m": {"op": "index", "args": ["mcu", {"op": "-", "args": ["i", 1]}, "j"]}
+             }
+            },
+            "slp_r": {
+             "op": "apply_expression_template",
+             "args": [],
+             "name": "mom6_cap_export_slpx_r",
+             "bindings": {
+              "ssh_c": {"op": "index", "args": ["ssh", "i", "j"]},
+              "ssh_e": {"op": "index", "args": ["ssh", {"op": "+", "args": ["i", 1]}, "j"]},
+              "mcu_e": {"op": "index", "args": ["mcu", "i", "j"]},
+              "mcu_e2": {"op": "index", "args": ["mcu", {"op": "+", "args": ["i", 1]}, "j"]}
+             }
+            },
+            "slope": {
+             "op": "apply_expression_template",
+             "args": [],
+             "name": "mom6_cap_export_slp_sign",
+             "bindings": {
+              "slp_c": {
+               "op": "apply_expression_template",
+               "args": [],
+               "name": "mom6_cap_export_slp_center",
+               "bindings": {
+                "slp_l": {"op": "apply_expression_template", "args": [], "name": "mom6_cap_export_slpx_l", "bindings": {
+                 "f_hi": {"op": "index", "args": ["ssh", "i", "j"]},
+                 "f_lo": {"op": "index", "args": ["ssh", {"op": "-", "args": ["i", 1]}, "j"]},
+                 "m": {"op": "index", "args": ["mcu", {"op": "-", "args": ["i", 1]}, "j"]}}},
+                "slp_r": {"op": "apply_expression_template", "args": [], "name": "mom6_cap_export_slpx_r", "bindings": {
+                 "ssh_c": {"op": "index", "args": ["ssh", "i", "j"]},
+                 "ssh_e": {"op": "index", "args": ["ssh", {"op": "+", "args": ["i", 1]}, "j"]},
+                 "mcu_e": {"op": "index", "args": ["mcu", "i", "j"]},
+                 "mcu_e2": {"op": "index", "args": ["mcu", {"op": "+", "args": ["i", 1]}, "j"]}}}
+               }
+              },
+              "mag": {
+               "op": "apply_expression_template",
+               "args": [],
+               "name": "mom6_cap_export_slp_mag",
+               "bindings": {
+                "slp_c": {
+                 "op": "apply_expression_template",
+                 "args": [],
+                 "name": "mom6_cap_export_slp_center",
+                 "bindings": {
+                  "slp_l": {"op": "apply_expression_template", "args": [], "name": "mom6_cap_export_slpx_l", "bindings": {
+                   "f_hi": {"op": "index", "args": ["ssh", "i", "j"]},
+                   "f_lo": {"op": "index", "args": ["ssh", {"op": "-", "args": ["i", 1]}, "j"]},
+                   "m": {"op": "index", "args": ["mcu", {"op": "-", "args": ["i", 1]}, "j"]}}},
+                  "slp_r": {"op": "apply_expression_template", "args": [], "name": "mom6_cap_export_slpx_r", "bindings": {
+                   "ssh_c": {"op": "index", "args": ["ssh", "i", "j"]},
+                   "ssh_e": {"op": "index", "args": ["ssh", {"op": "+", "args": ["i", 1]}, "j"]},
+                   "mcu_e": {"op": "index", "args": ["mcu", "i", "j"]},
+                   "mcu_e2": {"op": "index", "args": ["mcu", {"op": "+", "args": ["i", 1]}, "j"]}}}
+                 }
+                },
+                "f_m1": {"op": "index", "args": ["ssh", {"op": "-", "args": ["i", 1]}, "j"]},
+                "f_0": {"op": "index", "args": ["ssh", "i", "j"]},
+                "f_p1": {"op": "index", "args": ["ssh", {"op": "+", "args": ["i", 1]}, "j"]}
+               }
+              }
+             }
+            }
+           }
+          }
+         ]
+        }
+       ]
+      }
+     },
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  "mom6_cap_export_slope_y": {
+   "params": ["ssh"],
+   "priority": 10,
+   "match": {
+    "op": "D",
+    "args": ["ssh"],
+    "wrt": "y"
+   },
+   "where": {
+    "ssh": {
+     "shape": ["i", "j"]
+    }
+   },
+   "description": "The meridional PLM-limited ssh slope of mom_export (mom_cap_methods.F90:798-806) lowered on the traced cells: dhdy = maskT * idyT * slp_gate(slp_L, slp_R, slp_sign(slp_C, slp_mag(slp_C, ssh stencil))) with slp_L = slpy_l(ssh(i,j), ssh(i,j-1), mcv(i,j-1)) and slp_R = slpy_r(ssh(i,j), ssh(i,j+1), mcv(i,j), mcv(i,j+1)) - the exact as-written masked edge quotients (the mask multiplies only the second term of the difference in the y-branch; the slp_R check reads mcv(i,j+1)), the shared centered-difference, Lin-1994 limiter, sign and PCM gate laws. For mask-consistent stencils (all traced cells in y: the land edge masks are 0 with the land neighbor, ocean with ocean) the transcription equals the intended law (ssh(i,j+1) - ssh(i,j)) * mcv(i,j); the exact-as-written form keeps the replay bit-exact and documents the check-index quirk (bugs.md #48, inert in y on this trace). The boundary strips carry the explicit value 0.0 (stencil-supply cells, not part of the traced data).",
+   "body": {
+    "op": "makearray",
+    "args": [],
+    "regions": [
+     [[2, {"op": "-", "args": ["N_I", 1]}], [2, {"op": "-", "args": ["N_J", 1]}]],
+     [[1, 1], [1, "N_J"]],
+     [["N_I", "N_I"], [1, "N_J"]],
+     [[2, {"op": "-", "args": ["N_I", 1]}], [1, 1]],
+     [[2, {"op": "-", "args": ["N_I", 1]}], ["N_J", "N_J"]]
+    ],
+    "values": [
+     {
+      "op": "faq",
+      "output_idx": ["i", "j"],
+      "args": ["ssh", "mcv", "maskT", "idyT"],
+      "ranges": {
+       "i": [2, {"op": "-", "args": ["N_I", 1]}],
+       "j": [2, {"op": "-", "args": ["N_J", 1]}]
+      },
+      "expr": {
+       "op": "*",
+       "args": [
+        {"op": "index", "args": ["maskT", "i", "j"]},
+        {
+         "op": "*",
+         "args": [
+          {"op": "index", "args": ["idyT", "i", "j"]},
+          {
+           "op": "apply_expression_template",
+           "args": [],
+           "name": "mom6_cap_export_slp_gate",
+           "bindings": {
+            "slp_l": {
+             "op": "apply_expression_template",
+             "args": [],
+             "name": "mom6_cap_export_slpy_l",
+             "bindings": {
+              "ssh_c": {"op": "index", "args": ["ssh", "i", "j"]},
+              "ssh_s": {"op": "index", "args": ["ssh", "i", {"op": "-", "args": ["j", 1]}]},
+              "mcv_s": {"op": "index", "args": ["mcv", "i", {"op": "-", "args": ["j", 1]}]}
+             }
+            },
+            "slp_r": {
+             "op": "apply_expression_template",
+             "args": [],
+             "name": "mom6_cap_export_slpy_r",
+             "bindings": {
+              "ssh_c": {"op": "index", "args": ["ssh", "i", "j"]},
+              "ssh_n": {"op": "index", "args": ["ssh", "i", {"op": "+", "args": ["j", 1]}]},
+              "mcv_n": {"op": "index", "args": ["mcv", "i", "j"]},
+              "mcv_n2": {"op": "index", "args": ["mcv", "i", {"op": "+", "args": ["j", 1]}]}
+             }
+            },
+            "slope": {
+             "op": "apply_expression_template",
+             "args": [],
+             "name": "mom6_cap_export_slp_sign",
+             "bindings": {
+              "slp_c": {
+               "op": "apply_expression_template",
+               "args": [],
+               "name": "mom6_cap_export_slp_center",
+               "bindings": {
+                "slp_l": {"op": "apply_expression_template", "args": [], "name": "mom6_cap_export_slpy_l", "bindings": {
+                 "ssh_c": {"op": "index", "args": ["ssh", "i", "j"]},
+                 "ssh_s": {"op": "index", "args": ["ssh", "i", {"op": "-", "args": ["j", 1]}]},
+                 "mcv_s": {"op": "index", "args": ["mcv", "i", {"op": "-", "args": ["j", 1]}]}}},
+                "slp_r": {"op": "apply_expression_template", "args": [], "name": "mom6_cap_export_slpy_r", "bindings": {
+                 "ssh_c": {"op": "index", "args": ["ssh", "i", "j"]},
+                 "ssh_n": {"op": "index", "args": ["ssh", "i", {"op": "+", "args": ["j", 1]}]},
+                 "mcv_n": {"op": "index", "args": ["mcv", "i", "j"]},
+                 "mcv_n2": {"op": "index", "args": ["mcv", "i", {"op": "+", "args": ["j", 1]}]}}}
+               }
+              },
+              "mag": {
+               "op": "apply_expression_template",
+               "args": [],
+               "name": "mom6_cap_export_slp_mag",
+               "bindings": {
+                "slp_c": {
+                 "op": "apply_expression_template",
+                 "args": [],
+                 "name": "mom6_cap_export_slp_center",
+                 "bindings": {
+                  "slp_l": {"op": "apply_expression_template", "args": [], "name": "mom6_cap_export_slpy_l", "bindings": {
+                   "ssh_c": {"op": "index", "args": ["ssh", "i", "j"]},
+                   "ssh_s": {"op": "index", "args": ["ssh", "i", {"op": "-", "args": ["j", 1]}]},
+                   "mcv_s": {"op": "index", "args": ["mcv", "i", {"op": "-", "args": ["j", 1]}]}}},
+                  "slp_r": {"op": "apply_expression_template", "args": [], "name": "mom6_cap_export_slpy_r", "bindings": {
+                   "ssh_c": {"op": "index", "args": ["ssh", "i", "j"]},
+                   "ssh_n": {"op": "index", "args": ["ssh", "i", {"op": "+", "args": ["j", 1]}]},
+                   "mcv_n": {"op": "index", "args": ["mcv", "i", "j"]},
+                   "mcv_n2": {"op": "index", "args": ["mcv", "i", {"op": "+", "args": ["j", 1]}]}}}
+                 }
+                },
+                "f_m1": {"op": "index", "args": ["ssh", "i", {"op": "-", "args": ["j", 1]}]},
+                "f_0": {"op": "index", "args": ["ssh", "i", "j"]},
+                "f_p1": {"op": "index", "args": ["ssh", "i", {"op": "+", "args": ["j", 1]}]}
+               }
+              }
+             }
+            }
+           }
+          }
+         ]
+        }
+       ]
+      }
+     },
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ }
+}
