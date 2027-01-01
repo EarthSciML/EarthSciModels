@@ -1,0 +1,377 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "cam_mam4_templates",
+  "description": "Expression-template library for the CAM MAM4 aerosol microphysics (stage 2 of the EqESM project), shared by the stage-2 MAM4 components (cam_mam4_microphysics.esm: the gas-aerosol exchange / condensation of modal_aero_gasaerexch.F90 and the new-particle nucleation of modal_aero_newnuc.F90 of the instrumented cam6_4_212 fork). The library carries (a) the h2so4 gas kinetic constants of gas_aer_uptkrates (modal_aero_gasaerexch.F90:1042-1048): gasdiffus_h2so4 = 0.557e-4 t^1.75 / pmid (the mosaic-code h2so4 gas diffusivity, m^2/s; the 0.557e-4 constant carries the Pa that cancels pmid so the law reads as m^2/s) and gas_speed_h2so4 = 14.7 sqrt(t) (the h2so4 gas mean molecular speed, m/s; also the tmp_spd of the kerminen-kulmala growth law, modal_aero_newnuc.F90:795); (b) fuchs_sutugin (F90:1053-1062): the Fuchs-Sutugin transition-regime correction F(Kn) = 0.4875 (1+Kn) / (Kn (1.184+Kn) + 0.4875) at the fixed accommodation coefficient of the CAM code, i.e. the Seinfeld & Pandis (2006) Eq. 12.43 factor 0.75 alpha (1+Kn)/(Kn^2 + Kn + 0.283 Kn alpha + 0.75 alpha) specialized to alpha = 0.65 (0.4875 = 0.75*0.65, 1.184 = 1 + 0.283*0.65 rounded to 3 decimals; the EarthSciModels FuchsSutugin law components/aerosol/mass_transfer/fuchs_sutugin.esm is the general-alpha form); and (c) vehk2002_poly (modal_aero_newnuc.F90:1007-1181): the Vehkamaki et al. (2002) bivariate polynomial that both the rateloge (critical cluster formation rate logarithm) and the cnum_tot (cluster number logarithm) lines of binary_nuc_vehk2002 evaluate, shared by the two outputs as one template with the coefficient set as its parameters. The vehk2002 coefficient tables themselves (the five-term polynomials of the paper's Appendix) live as named intermediates of the consuming NewNucleation model, where they are bound to this template's c0..c9 parameters; the shared crit_x (F90:1017-1022) is also a model intermediate. The library also carries (d) xferfrac_pcage (modal_aero_gasaerexch.F90:903-912 and its Fortran duplicate in the coagulation law, modal_aero_coag.F90:524-532, 'this duplicates the code in modal_aero_gasaerexch'): the primary-carbon aging transfer fraction = xferfrac_max when tmp1 >= tmp2 else min(tmp1/tmp2, xferfrac_max), the one ifelse form written twice in the Fortran and now once here; and (e) clamp = min(max(x, lo), hi), the bounded-clamp form of the Fortran's two-step max(0, min(xferfrac_max, xferfracvol)) clamps of the coagulation volume-transfer fractions (modal_aero_coag.F90:508-511 and 535-538). The cap xferfrac_max = 1 - 10 eps (eps the double-precision machine epsilon of epsilon(1.0_r8), modal_aero_coag.F90:260 / modal_aero_gasaerexch.F90:588) is declared once per consuming model as a named parameter and bound here, never written as a bare literal. All laws are pointwise.",
+  "tags": [
+   "eqesm:stage2",
+   "model:atmosphere",
+   "physics:aerosols"
+  ],
+  "created": "2026-12-13T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CAM6 physics sources of the instrumented cam6_4_212 fork (components/cam/src/), the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   }
+  ]
+ },
+ "expression_templates": {
+  "gasdiffus_h2so4": {
+   "description": "H2SO4 gas diffusivity of gas_aer_uptkrates (modal_aero_gasaerexch.F90:1042-1044): gasdiffus = 0.557e-4 t^1.75 / pmid (m^2/s), 'h2so4 gas diffusivity from mosaic code (m^2/s)' with pmid in Pa. The empirical 0.557e-4 constant carries the Pa that pmid cancels so the law reads as m^2/s.",
+   "params": [
+    "t",
+    "pmid"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.557e-4,
+        "units": "m^2*Pa/(s*K^1.75)"
+       },
+       {
+        "op": "^",
+        "args": [
+         "t",
+         1.75
+        ]
+       }
+      ]
+     },
+     "pmid"
+    ]
+   }
+  },
+  "gas_speed_h2so4": {
+   "description": "H2SO4 gas mean molecular speed of gas_aer_uptkrates (modal_aero_gasaerexch.F90:1046-1048): gasspeed = 14.7 sqrt(t) (m/s). The same 14.7 sqrt(t) is the tmp_spd of the kerminen-kulmala growth rate of the nucleation law (modal_aero_newnuc.F90:795), so the fragment is shared by both components.",
+   "params": [
+    "t"
+   ],
+   "body": {
+    "op": "*",
+    "args": [
+     {
+      "op": "const",
+      "args": [],
+      "value": 14.7,
+      "units": "m/(s*K^0.5)"
+     },
+     {
+      "op": "sqrt",
+      "args": [
+       "t"
+      ]
+     }
+    ]
+   }
+  },
+  "fuchs_sutugin": {
+   "description": "Fuchs-Sutugin transition-regime correction of gas_aer_uptkrates (modal_aero_gasaerexch.F90:1053-1062): fuchs_sutugin = 0.4875 (1+Kn) / (Kn (1.184+Kn) + 0.4875). The CAM comment at F90:1056-1058 says the accommodation coefficient is 'accom=1' but the constants are the ac = 0.65 specialization of the Seinfeld & Pandis (2006) Eq. 12.43 factor 0.75 ac (1+Kn)/(Kn^2 + Kn + 0.283 Kn ac + 0.75 ac): 0.4875 = 0.75*0.65 and 1.184 = 1 + 0.283*0.65 (0.283*0.65 = 0.18395, rounded to 1.184 in the code). The EarthSciModels general-alpha law (components/aerosol/mass_transfer/fuchs_sutugin.esm) is this factor at alpha = 0.65; here the constants are folded as the CAM code writes them.",
+   "params": [
+    "knudsen"
+   ],
+   "body": {
+    "op": "/",
+    "args": [
+     {
+      "op": "*",
+      "args": [
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.4875,
+        "units": "1"
+       },
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "const",
+          "args": [],
+          "value": 1.0,
+          "units": "1"
+         },
+         "knudsen"
+        ]
+       }
+      ]
+     },
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "knudsen",
+         {
+          "op": "+",
+          "args": [
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.184,
+            "units": "1"
+           },
+           "knudsen"
+          ]
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.4875,
+        "units": "1"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "vehk2002_poly": {
+   "description": "The Vehkamaki et al. (2002) bivariate polynomial of binary_nuc_vehk2002 (modal_aero_newnuc.F90:1007-1181): with lr = ln(rh), lv = ln(so4vol) and crit_x the critical sulfuric-acid mole fraction, the value poly(c0..c9, lr, lv) = c0 + c1 lr + c2 lr^2 + c3 lr^3 + c4 lv + c5 lr lv + c6 lr^2 lv + c7 lv^2 + c8 lr lv^2 + c9 lv^3 (the extractor's poly(), F90:1031-1041). Both the rateloge line (the log of the critical cluster formation rate, c1-coefficient table) and the cnum_tot line (the log of the total cluster concentration, c2-coefficient table) evaluate the same polynomial; the ten coefficient sets c_i = a_i + b_i temp + c_i temp^2 + d_i temp^3 + e_i/crit_x (F90:1023-1030) are the paper's Appendix A/B tables, authored as the consuming model's named intermediates and bound to the c0..c9 parameters at the call site. The template is the polynomial evaluation shared by the two lines; it reads as math in the model: rateloge = vehk2002_poly(lr, lv, crit_x, c1_0..c1_9), cnum_tot_log = vehk2002_poly(lr, lv, crit_x, c2_0..c2_9).",
+   "params": [
+    "lr",
+    "lv",
+    "crit_x",
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4",
+    "c5",
+    "c6",
+    "c7",
+    "c8",
+    "c9"
+   ],
+   "body": {
+    "op": "+",
+    "args": [
+     "c0",
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         "c1",
+         "lr"
+        ]
+       },
+       {
+        "op": "+",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "c2",
+           {
+            "op": "^",
+            "args": [
+             "lr",
+             2
+            ]
+           }
+          ]
+         },
+         {
+          "op": "+",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "c3",
+             {
+              "op": "^",
+              "args": [
+               "lr",
+               3
+              ]
+             }
+            ]
+           },
+           {
+            "op": "+",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               "c4",
+               "lv"
+              ]
+             },
+             {
+              "op": "+",
+              "args": [
+               {
+                "op": "*",
+                "args": [
+                 "c5",
+                 {
+                  "op": "*",
+                  "args": [
+                   "lr",
+                   "lv"
+                  ]
+                 }
+                ]
+               },
+               {
+                "op": "+",
+                "args": [
+                 {
+                  "op": "*",
+                  "args": [
+                   "c6",
+                   {
+                    "op": "*",
+                    "args": [
+                     {
+                      "op": "^",
+                      "args": [
+                       "lr",
+                       2
+                      ]
+                     },
+                     "lv"
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "op": "+",
+                  "args": [
+                   {
+                    "op": "*",
+                    "args": [
+                     "c7",
+                     {
+                      "op": "^",
+                      "args": [
+                       "lv",
+                       2
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "op": "+",
+                    "args": [
+                     {
+                      "op": "*",
+                      "args": [
+                       "c8",
+                       {
+                        "op": "*",
+                        "args": [
+                         "lr",
+                         {
+                          "op": "^",
+                          "args": [
+                           "lv",
+                           2
+                          ]
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "op": "*",
+                      "args": [
+                       "c9",
+                       {
+                        "op": "^",
+                        "args": [
+                         "lv",
+                         3
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "xferfrac_pcage": {
+   "description": "The primary-carbon aging transfer fraction, written twice in the Fortran (the gasaerexch aging law and its duplicate in the coagulation law): xferfrac_pcage = xferfrac_max when tmp1 >= tmp2, else min(tmp1/tmp2, xferfrac_max) (modal_aero_gasaerexch.F90:903-912 and the 'this duplicates the code in modal_aero_gasaerexch' copy at modal_aero_coag.F90:524-532, tmp1 = vol_shell*dgncur_a*fac_volsfc_pcarbon, tmp2 = max(6 dr_so4_monolayers_pcage vol_core, 0)). The tmp1 >= tmp2 branch returns the cap directly (the min branch would also give the cap since tmp1/tmp2 >= 1 there, but the Fortran takes the branch to avoid the division). The cap xferfrac_max = 1 - 10 eps (modal_aero_coag.F90:260, modal_aero_gasaerexch.F90:588) is bound by the caller from its named parameter, so the bare literal 0.9999999999999978 never appears in the models, [1]",
+   "params": [
+    "tmp1",
+    "tmp2",
+    "xferfrac_max"
+   ],
+   "body": {
+    "op": "ifelse",
+    "args": [
+     {
+      "op": ">=",
+      "args": [
+       "tmp1",
+       "tmp2"
+      ]
+     },
+     "xferfrac_max",
+     {
+      "op": "min",
+      "args": [
+       {
+        "op": "/",
+        "args": [
+         "tmp1",
+         "tmp2"
+        ]
+       },
+       "xferfrac_max"
+      ]
+     }
+    ]
+   }
+  },
+  "clamp": {
+   "description": "The bounded clamp min(max(x, lo), hi), the esm form of the Fortran's two-step max(0.0, min(xferfrac_max, xferfracvol)) clamps of the coagulation volume-transfer fractions (modal_aero_coag.F90:508-511: xferfracvol = 1 - exp(-dumloss*deltat) then xferfracvol = max(0, min(xferfrac_max, xferfracvol)); the same two-step clamp at F90:535-538 with xferfracvol = 1 - exp(-dumloss*deltat) + xferfrac_pcage). The bound arguments are bound at the call site: lo = 0 and hi = the caller's xferfrac_max parameter, [1]",
+   "params": [
+    "x",
+    "lo",
+    "hi"
+   ],
+   "body": {
+    "op": "min",
+    "args": [
+     {
+      "op": "max",
+      "args": [
+       "x",
+       "lo"
+      ]
+     },
+     "hi"
+    ]
+   }
+  }
+ }
+}

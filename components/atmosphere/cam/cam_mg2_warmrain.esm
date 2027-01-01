@@ -1,0 +1,1353 @@
+{
+ "esm": "2.6.0",
+ "metadata": {
+  "name": "cam_mg2_warmrain",
+  "description": "Stage-2 implementation of the CAM MG2/PUMAS warm-rain source laws (stage 2 of the EqESM project; instrumented cam6_4_212 fork of the SCAM ARM97 run, dump window steps 1-384 with cam_mg2.csv/cam_mg2_scal.csv, 384-step window, sha256 3513ed4d12107975cc28ccd320352b0d62afea5547f12ca5d9012c688eb5ec16 / 47c98d11da53939774a4a3824b54106ac81705f9a336b1f2c942e0fdf140843a): the per-level laws of the warm-rain branch of micro_pumas_tend evaluated on the dumped in-cloud state (one test per dump row (step, macmic_it, lev), all rows of the window have icol = 1, g = 1, microp_uniform = F, warm_rain = kk2000, precip_frac_method = in_cloud). The KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415), the cloud-water/rain accretion pra0 (micro_pumas_utils.F90:2141-2196, accrete_cloud_water_rain) and the cloud-mass-conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, the qc conservation block: all qc process rates are scaled by qcrat when the in-cloud sink exceeds qc/deltat, omsm = 1 - 1e-5 of micro_pumas_utils.F90:143); the dumped prc/pra are the post-limiter rates prc0*qcrat/pra0*qcrat and the dumped qcrat is the ratio itself, so the limiter law is pinned directly. The variance coefficient var_coef(relvar,a) = Gamma(relvar+a)/(Gamma(relvar) relvar^a) is the exact gamma ratio of rising_factorial_r8_vec / var_coef_r8_vect (micro_pumas_utils.F90:436-460 and 1090-1106, evaluated as exp(loggamma(relvar+a) - loggamma(relvar))/relvar^a; requires the gamma/loggamma ops of the esm-gamma 0.15.1 CLI, the released 0.14.0 cannot lower them), a = 2.47 = micro_mg_autocon_lwp_exp for autoconversion and 1.15 for accretion. The other qc sink rates feeding the limiter (mnuccc, mnucct, msacwi, psacws, bergs, qmultg, psacwg, pgsacw, berg) are dumped post-limiter; the extractor stage1/analysis/extract_cam_mg2_warmrain_tests.py reconstructs the pre-limiter rates as dump/qcrat (exact where qcrat > 0; qcrat = 0 rows are unpinnable for the limiter, the pre-limiter rates vanish from the interface) and stage1/analysis/inject_cam_mg2_warmrain_tests.py materializes the numbers. Unit-algebra note: the fractional powers (qcic^2.47, (qcic qric)^1.15, (ncic 1e-6 rho)^-1.1) are dimensionless in the unit algebra, so the empirical rate coefficients 1350 and 67 of the Fortran carry the kg/(kg s) rate units in this file (the same convention as the dimensionally-incoherent fit coefficients of the goff_gratch template).",
+  "tags": [
+   "eqesm:stage2",
+   "model:atmosphere",
+   "physics:microphysics"
+  ],
+  "created": "2026-12-08T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CAM6 physics sources of the instrumented cam6_4_212 fork (components/cam/src/), the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   }
+  ]
+ },
+ "index_sets": {},
+ "metaparameters": {},
+ "models": {
+  "MG2WarmRain": {
+   "expression_templates": {
+    "var_coef": {
+     "description": "Variance coefficient of the MG2 warm-rain laws, var_coef(relvar,a) = Gamma(relvar+a)/(Gamma(relvar) relvar^a): the exact rising-factorial ratio of var_coef_r8_vect (micro_pumas_utils.F90:1090-1106, via rising_factorial_r8_vec F90:436-460, computed as the gamma ratio, no fit), evaluated as exp(loggamma(relvar+a) - loggamma(relvar))/relvar^a; relvar is the relative variance of cloud water (0.001-10 in the dump), a is the law's exponent (2.47 = micro_mg_autocon_lwp_exp for KK2000 autoconversion, 1.15 for accretion).",
+     "params": [
+      "relvar",
+      "a"
+     ],
+     "body": {
+      "op": "/",
+      "args": [
+       {
+        "op": "exp",
+        "args": [
+         {
+          "op": "-",
+          "args": [
+           {
+            "op": "loggamma",
+            "args": [
+             {
+              "op": "+",
+              "args": [
+               "relvar",
+               "a"
+              ]
+             }
+            ]
+           },
+           {
+            "op": "loggamma",
+            "args": [
+             "relvar"
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "^",
+        "args": [
+         "relvar",
+         "a"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "variables": {
+    "relvar": {
+     "type": "parameter",
+     "shape": [],
+     "units": "1",
+     "default": 0.0,
+     "description": "Relative variance of cloud water, the relvar input of the warm-rain laws (micro_pumas_v1.F90:535, from the SGS variability of the host model), [1]; dump column relvar"
+    },
+    "qcic": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/kg",
+     "default": 0.0,
+     "description": "In-cloud liquid water mixing ratio, [kg/kg]; dump column qcic"
+    },
+    "ncic": {
+     "type": "parameter",
+     "shape": [],
+     "units": "1/kg",
+     "default": 0.0,
+     "description": "In-cloud cloud droplet number, [1/kg]; dump column ncic"
+    },
+    "qric": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/kg",
+     "default": 0.0,
+     "description": "In-cloud rain mixing ratio, [kg/kg]; dump column qric"
+    },
+    "rho": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/m^3",
+     "default": 0.0,
+     "description": "Air density, [kg/m3]; dump column rho"
+    },
+    "accre_enhan": {
+     "type": "parameter",
+     "shape": [],
+     "units": "1",
+     "default": 0.0,
+     "description": "Optional accretion enhancement factor of accrete_cloud_water_rain (micro_pumas_utils.F90:2175-2177), set from the namelist micro_mg_accre_enhan_fact = 1.0 in this run (the F90:2143-2144 re-scaling of pra by micro_mg_accre_enhan_fact is absorbed in the dumped field), [1]; dump column accre_enhan"
+    },
+    "qc": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/kg",
+     "default": 0.0,
+     "description": "Grid-mean cloud water mixing ratio of the qc conservation limiter (micro_pumas_v1.F90:2264-2280), [kg/kg]; dump column qc"
+    },
+    "lcldm": {
+     "type": "parameter",
+     "shape": [],
+     "units": "1",
+     "default": 0.0,
+     "description": "Liquid cloud fraction, the lcldm factor of the grid-mean rate sum of the qc conservation limiter (F90:2265-2268), [1]; dump column lcldm"
+    },
+    "mnuccc": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "default": 0.0,
+     "description": "Pre-limiter in-cloud rate of cloud-ice freezing (heterogeneous), a term of the qc conservation sum (micro_pumas_v1.F90:2265-2268), [kg/kg/s]; dump column mnuccc reconstructed to the pre-limiter value (dump/qcrat) by the extractor"
+    },
+    "mnucct": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "default": 0.0,
+     "description": "Pre-limiter in-cloud rate of immersion freezing, a term of the qc conservation sum (micro_pumas_v1.F90:2265-2268), [kg/kg/s]; dump column mnucct reconstructed to the pre-limiter value by the extractor"
+    },
+    "msacwi": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "default": 0.0,
+     "description": "Pre-limiter in-cloud rate of cloud-ice accretion by snow, a term of the qc conservation sum (micro_pumas_v1.F90:2265-2268), [kg/kg/s]; dump column msacwi reconstructed to the pre-limiter value by the extractor"
+    },
+    "psacws": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "default": 0.0,
+     "description": "Pre-limiter in-cloud rate of cloud-water accretion by snow, a term of the qc conservation sum (micro_pumas_v1.F90:2265-2268), [kg/kg/s]; dump column psacws reconstructed to the pre-limiter value by the extractor"
+    },
+    "bergs": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "default": 0.0,
+     "description": "Pre-limiter in-cloud bergeron rate, a term of the qc conservation sum (micro_pumas_v1.F90:2265-2268), [kg/kg/s]; dump column bergs reconstructed to the pre-limiter value by the extractor"
+    },
+    "qmultg": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "default": 0.0,
+     "description": "Pre-limiter in-cloud rate of secondary ice production, a term of the qc conservation sum (micro_pumas_v1.F90:2265-2268), [kg/kg/s]; dump column qmultg reconstructed to the pre-limiter value by the extractor"
+    },
+    "psacwg": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "default": 0.0,
+     "description": "Pre-limiter in-cloud rate of cloud-water accretion by graupel, a term of the qc conservation sum (micro_pumas_v1.F90:2265-2268), [kg/kg/s]; dump column psacwg reconstructed to the pre-limiter value by the extractor"
+    },
+    "pgsacw": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "default": 0.0,
+     "description": "Pre-limiter in-cloud rate of cloud-water accretion by rain (graupel branch), a term of the qc conservation sum (micro_pumas_v1.F90:2265-2268), [kg/kg/s]; dump column pgsacw reconstructed to the pre-limiter value by the extractor"
+    },
+    "berg": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "default": 0.0,
+     "description": "Pre-limiter bergeron rate (grid-mean, the term of the qc conservation sum without the lcldm factor, micro_pumas_v1.F90:2265-2268), [kg/kg/s]; dump column berg reconstructed to the pre-limiter value by the extractor"
+    },
+    "deltat": {
+     "type": "parameter",
+     "shape": [],
+     "units": "s",
+     "default": 600.0,
+     "description": "Microphysics sub-timestep, the deltatin of the call (deltat of the limiter, micro_pumas_v1.F90:2265), [s]; cam_mg2_scal.csv column deltatin = 600"
+    },
+    "micro_mg_autocon_fact": {
+     "type": "parameter",
+     "shape": [],
+     "units": "1",
+     "default": 0.01,
+     "description": "KK2000 autoconversion constant factor (kk2000_liq_autoconversion, micro_pumas_utils.F90:1374), [1]; cam_mg2_scal.csv column micro_mg_autocon_fact = 0.01"
+    },
+    "micro_mg_autocon_lwp_exp": {
+     "type": "parameter",
+     "shape": [],
+     "units": "1",
+     "default": 2.47,
+     "description": "KK2000 liquid-water-path exponent of the autoconversion rate and the var_coef exponent a = 2.47 (micro_pumas_utils.F90:1374), [1]; cam_mg2_scal.csv column micro_mg_autocon_lwp_exp = 2.47"
+    },
+    "micro_mg_autocon_nd_exp": {
+     "type": "parameter",
+     "shape": [],
+     "units": "1",
+     "default": -1.1,
+     "description": "KK2000 droplet-number exponent of the autoconversion rate (micro_pumas_utils.F90:1374), [1]; cam_mg2_scal.csv column micro_mg_autocon_nd_exp = -1.1"
+    },
+    "qsmall": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/kg",
+     "default": 1e-18,
+     "description": "Smallest allowed mixing ratio, the accretion gate qric >= qsmall and qcic >= qsmall (micro_pumas_utils.F90:2183), [kg/kg]; cam_mg2_scal.csv column qsmall = 1e-18"
+    },
+    "icsmall": {
+     "type": "parameter",
+     "shape": [],
+     "units": "kg/kg",
+     "default": 1e-08,
+     "description": "Smallest allowed in-cloud mixing ratio, the autoconversion gate qcic >= icsmall (micro_pumas_utils.F90:1371), [kg/kg]; cam_mg2_scal.csv column icsmall = 1e-8"
+    },
+    "omsm": {
+     "type": "parameter",
+     "shape": [],
+     "units": "1",
+     "default": 0.99999,
+     "description": "One-minus-small-number safety factor of the conservation limiters, omsm = 1 - 1e-5 (micro_pumas_utils.F90:143), [1]"
+    },
+    "vc_247": {
+     "type": "unknown",
+     "shape": [],
+     "units": "1",
+     "description": "var_coef(relvar, 2.47) of the KK2000 autoconversion law"
+    },
+    "vc_115": {
+     "type": "unknown",
+     "shape": [],
+     "units": "1",
+     "description": "var_coef(relvar, 1.15) of the accretion law"
+    },
+    "prc0": {
+     "type": "unknown",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "description": "Pre-limiter KK2000 autoconversion rate, [kg/kg/s]"
+    },
+    "pra0": {
+     "type": "unknown",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "description": "Pre-limiter accretion rate, [kg/kg/s]"
+    },
+    "qc_sinks_other": {
+     "type": "unknown",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "description": "Grid-mean pre-limiter qc sink rate of the non-warm-rain processes of the conservation sum (micro_pumas_v1.F90:2265-2268), [kg/kg/s]"
+    },
+    "qc_sinks": {
+     "type": "unknown",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "description": "Total grid-mean pre-limiter qc sink rate of the conservation sum (F90:2265-2268), [kg/kg/s]"
+    },
+    "qcrat": {
+     "type": "unknown",
+     "shape": [],
+     "units": "1",
+     "description": "Cloud-mass conservation limiter ratio qcrat (micro_pumas_v1.F90:2264-2280): 1 when the sink does not exceed the available cloud water, qc*rdeltat/(total sink)*omsm otherwise; all qc process rates are scaled by it, [1]"
+    },
+    "prc": {
+     "type": "unknown",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "description": "Post-limiter autoconversion rate prc = prc0*qcrat, [kg/kg/s]; dump column prc"
+    },
+    "pra": {
+     "type": "unknown",
+     "shape": [],
+     "units": "kg/(kg*s)",
+     "description": "Post-limiter accretion rate pra = pra0*qcrat, [kg/kg/s]; dump column pra"
+    }
+   },
+   "equations": [
+    {
+     "lhs": "vc_247",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "var_coef",
+      "bindings": {
+       "relvar": "relvar",
+       "a": {
+        "op": "const",
+        "args": [],
+        "value": 2.47,
+        "units": "1"
+       }
+      }
+     }
+    },
+    {
+     "lhs": "vc_115",
+     "rhs": {
+      "op": "apply_expression_template",
+      "args": [],
+      "name": "var_coef",
+      "bindings": {
+       "relvar": "relvar",
+       "a": {
+        "op": "const",
+        "args": [],
+        "value": 1.15,
+        "units": "1"
+       }
+      }
+     }
+    },
+    {
+     "lhs": "prc0",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">=",
+        "args": [
+         "qcic",
+         "icsmall"
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             {
+              "op": "*",
+              "args": [
+               "micro_mg_autocon_fact",
+               {
+                "op": "const",
+                "args": [],
+                "value": 1350.0,
+                "units": "kg/(kg*s)"
+               }
+              ]
+             },
+             "vc_247"
+            ]
+           },
+           {
+            "op": "^",
+            "args": [
+             "qcic",
+             "micro_mg_autocon_lwp_exp"
+            ]
+           }
+          ]
+         },
+         {
+          "op": "^",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "ncic",
+             {
+              "op": "*",
+              "args": [
+               {
+                "op": "const",
+                "args": [],
+                "value": 1e-06,
+                "units": "m^3/cm^3"
+               },
+               "rho"
+              ]
+             }
+            ]
+           },
+           "micro_mg_autocon_nd_exp"
+          ]
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "kg/(kg*s)"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "pra0",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": "and",
+        "args": [
+         {
+          "op": ">=",
+          "args": [
+           "qric",
+           "qsmall"
+          ]
+         },
+         {
+          "op": ">=",
+          "args": [
+           "qcic",
+           "qsmall"
+          ]
+         }
+        ]
+       },
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "accre_enhan",
+             "vc_115"
+            ]
+           },
+           {
+            "op": "const",
+            "args": [],
+            "value": 67.0,
+            "units": "kg/(kg*s)"
+           }
+          ]
+         },
+         {
+          "op": "^",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "qcic",
+             "qric"
+            ]
+           },
+           {
+            "op": "const",
+            "args": [],
+            "value": 1.15,
+            "units": "1"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 0.0,
+        "units": "kg/(kg*s)"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "qc_sinks_other",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "+",
+          "args": [
+           {
+            "op": "+",
+            "args": [
+             {
+              "op": "+",
+              "args": [
+               {
+                "op": "+",
+                "args": [
+                 {
+                  "op": "+",
+                  "args": [
+                   {
+                    "op": "+",
+                    "args": [
+                     {
+                      "op": "+",
+                      "args": [
+                       "mnuccc",
+                       "mnucct"
+                      ]
+                     },
+                     "msacwi"
+                    ]
+                   },
+                   "psacws"
+                  ]
+                 },
+                 "bergs"
+                ]
+               },
+               "qmultg"
+              ]
+             },
+             "psacwg"
+            ]
+           },
+           "pgsacw"
+          ]
+         },
+         "lcldm"
+        ]
+       },
+       "berg"
+      ]
+     }
+    },
+    {
+     "lhs": "qc_sinks",
+     "rhs": {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         {
+          "op": "+",
+          "args": [
+           "prc0",
+           "pra0"
+          ]
+         },
+         "lcldm"
+        ]
+       },
+       "qc_sinks_other"
+      ]
+     }
+    },
+    {
+     "lhs": "qcrat",
+     "rhs": {
+      "op": "ifelse",
+      "args": [
+       {
+        "op": ">",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           "qc_sinks",
+           "deltat"
+          ]
+         },
+         "qc"
+        ]
+       },
+       {
+        "op": "/",
+        "args": [
+         {
+          "op": "*",
+          "args": [
+           {
+            "op": "*",
+            "args": [
+             "omsm",
+             "qc"
+            ]
+           },
+           {
+            "op": "/",
+            "args": [
+             {
+              "op": "const",
+              "args": [],
+              "value": 1.0,
+              "units": "1"
+             },
+             "deltat"
+            ]
+           }
+          ]
+         },
+         "qc_sinks"
+        ]
+       },
+       {
+        "op": "const",
+        "args": [],
+        "value": 1.0,
+        "units": "1"
+       }
+      ]
+     }
+    },
+    {
+     "lhs": "prc",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "prc0",
+       "qcrat"
+      ]
+     }
+    },
+    {
+     "lhs": "pra",
+     "rhs": {
+      "op": "*",
+      "args": [
+       "pra0",
+       "qcrat"
+      ]
+     }
+    }
+   ],
+   "tests": [
+    {
+     "id": "s78_m3_l15",
+     "description": "raining row (step 78, macmic_it 3, lev 15 of cam_mg2.csv, cam_mg2_scal.csv step 78 macmic_it 3; qc = 1.360e-07 kg/kg, relvar = 0.00826317): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - the first raining step of the window, lev 15: the autoconversion gate fires (qcic = 1.36e-07 >= icsmall) but the accretion gate does not (qric = 0 < qsmall); pra is unpinnable here (qric = 0 makes the accretion law output 0 unconditionally) and is dropped; the limiter fired (qcrat = 0.097); the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate on, accretion gate off, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter fired (qcrat = 0.0966858)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 1.037792e-14, pra = 0.000000e+00 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 0.008263170048931269,
+      "qcic": 1.3612805278217155e-07,
+      "ncic": 6210898.28545127,
+      "qric": 0.0,
+      "rho": 0.31547234799082796,
+      "accre_enhan": 1.0,
+      "qc": 1.3599192472938937e-07,
+      "lcldm": 0.999,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 2.7586006915880144e-18,
+      "bergs": 1.2522956905820354e-14,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 2.344081005684128e-09,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 0.0966858071097132,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "prc",
+       "time": 0.0,
+       "expected": 1.0377915179395028e-14,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s90_m3_l18",
+     "description": "raining row (step 90, macmic_it 3, lev 18 of cam_mg2.csv, cam_mg2_scal.csv step 90 macmic_it 3; qc = 6.988e-10 kg/kg, relvar = 10): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - early raining step, lev 18: both gates on, the limiter fired hard (qcrat = 3.3e-06) with qc ~ 1e-09; the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate on, accretion gate on, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter fired (qcrat = 3.3104e-06)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 7.128123e-20, pra = 2.111042e-32 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 10.0,
+      "qcic": 1.3802098072507481e-08,
+      "ncic": 163.95624692484628,
+      "qric": 3.093015542363602e-17,
+      "rho": 0.4521398025292539,
+      "accre_enhan": 1.0,
+      "qc": 6.98836661772209e-10,
+      "lcldm": 0.05063263991466832,
+      "mnuccc": 1.0665671607481002e-16,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 1.0078933548075903e-13,
+      "bergs": 8.913826257165542e-10,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 3.5179071150588343e-07,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 3.3103963675840124e-06,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "prc",
+       "time": 0.0,
+       "expected": 7.128123343120186e-20,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "pra",
+       "time": 0.0,
+       "expected": 2.1110418262731906e-32,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s100_m2_l17",
+     "description": "raining row (step 100, macmic_it 2, lev 17 of cam_mg2.csv, cam_mg2_scal.csv step 100 macmic_it 2; qc = 8.979e-11 kg/kg, relvar = 10): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - the asymmetric gate row, lev 17: qcic = 1.16e-10 is below icsmall so the autoconversion gate does NOT fire (prc0 = 0; prc itself is unpinnable - the wrong-gate law output is ~1e-32, below the 1e-24 abs tolerance of the zero pin - but the qcrat pin fails if the gate is wrong, because the spuriously added sink moves the limiter ratio, verified by mutation) while the accretion gate does (qric >= qsmall and qcic >= qsmall), the only way the dumped pra can be nonzero with prc = 0; the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate off, accretion gate on, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter fired (qcrat = 1.15916e-06)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 0.000000e+00, pra = 1.317812e-29 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 10.0,
+      "qcic": 1.1639360473889278e-10,
+      "ncic": 94.70378904852903,
+      "qric": 2.462838012558834e-12,
+      "rho": 0.39649039900427946,
+      "accre_enhan": 1.0,
+      "qc": 8.978624570912548e-11,
+      "lcldm": 0.7714018816630354,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 1.7910066943580694e-18,
+      "bergs": 3.32160023312744e-12,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 1.290928984653373e-07,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 1.1591596291263668e-06,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "pra",
+       "time": 0.0,
+       "expected": 1.317812149548109e-29,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s150_m3_l30",
+     "description": "raining row (step 150, macmic_it 3, lev 30 of cam_mg2.csv, cam_mg2_scal.csv step 150 macmic_it 3; qc = 1.052e-08 kg/kg, relvar = 0.001): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - lev 30 at relvar = 0.001, the minimum of the dump (largest var_coef): both gates on, limiter fired (qcrat = 4.8e-03); the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate on, accretion gate on, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter fired (qcrat = 0.0048088)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 7.599653e-08, pra = 7.428436e-12 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 0.001,
+      "qcic": 4.56028294859618e-05,
+      "ncic": 541719.7249354826,
+      "qric": 5.321590867189247e-06,
+      "rho": 1.0587108270009828,
+      "accre_enhan": 1.0,
+      "qc": 1.051640429143345e-08,
+      "lcldm": 0.00023060859183465316,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 0.0,
+      "bergs": 0.0,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 0.0,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 0.004808802081537339,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "prc",
+       "time": 0.0,
+       "expected": 7.599652732655555e-08,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "pra",
+       "time": 0.0,
+       "expected": 7.428436222706881e-12,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s190_m3_l29",
+     "description": "raining row (step 190, macmic_it 3, lev 29 of cam_mg2.csv, cam_mg2_scal.csv step 190 macmic_it 3; qc = 1.892e-09 kg/kg, relvar = 10): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - the max-qric row of the window (qric = 0.01, the lev-29 rain core): both gates on, relvar = 10, limiter fired (qcrat = 0.025); the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate on, accretion gate on, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter fired (qcrat = 0.0251522)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 6.207072e-14, pra = 3.152749e-08 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 10.0,
+      "qcic": 1.891671955227033e-05,
+      "ncic": 10448022.324419225,
+      "qric": 0.01,
+      "rho": 1.05370871653232,
+      "accre_enhan": 1.0,
+      "qc": 1.891671955227033e-09,
+      "lcldm": 0.0001,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 0.0,
+      "bergs": 0.0,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 0.0,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 0.025152208793715884,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "prc",
+       "time": 0.0,
+       "expected": 6.207071621861277e-14,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "pra",
+       "time": 0.0,
+       "expected": 3.1527488571075124e-08,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s217_m2_l25",
+     "description": "raining row (step 217, macmic_it 2, lev 25 of cam_mg2.csv, cam_mg2_scal.csv step 217 macmic_it 2; qc = 5.402e-06 kg/kg, relvar = 0.00583522): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - the max-prc row of the window (prc = 1.25e-06 kg/kg/s, qcic = 7.7e-04): both gates on, limiter fired (qcrat = 0.018); the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate on, accretion gate on, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter fired (qcrat = 0.0181411)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 1.251596e-06, pra = 3.874682e-08 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 0.005835216157814184,
+      "qcic": 0.0007742136079135959,
+      "ncic": 8715730.22697845,
+      "qric": 0.00021219857264320987,
+      "rho": 0.947724830927634,
+      "accre_enhan": 1.0,
+      "qc": 5.4021480679382596e-06,
+      "lcldm": 0.006977593796751183,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 0.0,
+      "bergs": 0.0,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 0.0,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 0.018141064777345176,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "prc",
+       "time": 0.0,
+       "expected": 1.2515962846540298e-06,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "pra",
+       "time": 0.0,
+       "expected": 3.8746824975165216e-08,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s261_m3_l27",
+     "description": "raining row (step 261, macmic_it 3, lev 27 of cam_mg2.csv, cam_mg2_scal.csv step 261 macmic_it 3; qc = 5.983e-06 kg/kg, relvar = 10): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - the max-pra row of the window (pra = 9.97e-05 kg/kg/s, qcic = qric = 0.01): both gates on, relvar = 10, limiter fired (qcrat = 0.13); the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate on, accretion gate on, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter fired (qcrat = 0.13032)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 4.846348e-08, pra = 9.967091e-05 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 10.0,
+      "qcic": 0.005,
+      "ncic": 59395407.15084342,
+      "qric": 0.01,
+      "rho": 0.9986551503504648,
+      "accre_enhan": 1.0,
+      "qc": 5.9832224308558506e-06,
+      "lcldm": 0.0001,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 0.0,
+      "bergs": 0.0,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 0.0,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 0.13032039388150354,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "prc",
+       "time": 0.0,
+       "expected": 4.846348192058941e-08,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "pra",
+       "time": 0.0,
+       "expected": 9.967091316193847e-05,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s300_m2_l28",
+     "description": "raining row (step 300, macmic_it 2, lev 28 of cam_mg2.csv, cam_mg2_scal.csv step 300 macmic_it 2; qc = 5.375e-07 kg/kg, relvar = 0.0684716): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - lev 28 with the limiter NOT fired (qcrat = 1, the sink stays below qc/deltat): both gates on, relvar = 0.068; the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate on, accretion gate on, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter not fired (qcrat = 1)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 3.654806e-10, pra = 9.015708e-08 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 0.06847155186702816,
+      "qcic": 7.160171035218617e-05,
+      "ncic": 96525796.65224327,
+      "qric": 0.00019946603530760951,
+      "rho": 1.0188196624178714,
+      "accre_enhan": 1.0,
+      "qc": 5.375439900845121e-07,
+      "lcldm": 0.007507418292670709,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 0.0,
+      "bergs": 0.0,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 0.0,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 1.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "prc",
+       "time": 0.0,
+       "expected": 3.6548057615706183e-10,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "pra",
+       "time": 0.0,
+       "expected": 9.015707872974993e-08,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s349_m2_l18",
+     "description": "raining row (step 349, macmic_it 2, lev 18 of cam_mg2.csv, cam_mg2_scal.csv step 349 macmic_it 2; qc = 1.470e-04 kg/kg, relvar = 0.630047): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - the max-qc row of the window (qc = 1.47e-04, lcldm = 0.999, relvar = 0.63): both gates on, limiter NOT fired (qcrat = 1); the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate on, accretion gate on, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter not fired (qcrat = 1)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 1.564390e-10, pra = 4.046533e-12 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 0.6300467874757018,
+      "qcic": 0.0001471025661307238,
+      "ncic": 199517718.47297743,
+      "qric": 1.9926338582791405e-08,
+      "rho": 0.45518953934450124,
+      "accre_enhan": 1.0,
+      "qc": 0.00014695546356459306,
+      "lcldm": 0.999,
+      "mnuccc": 1.385521092199365e-12,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 3.991689972324537e-09,
+      "bergs": 9.019590492285628e-09,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 6.406108701641628e-08,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 1.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "prc",
+       "time": 0.0,
+       "expected": 1.5643901958230267e-10,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "pra",
+       "time": 0.0,
+       "expected": 4.0465332738624946e-12,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s355_m2_l23",
+     "description": "raining row (step 355, macmic_it 2, lev 23 of cam_mg2.csv, cam_mg2_scal.csv step 355 macmic_it 2; qc = 1.791e-05 kg/kg, relvar = 0.247619): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - late raining step, lev 23: both gates on, relvar = 0.248, limiter NOT fired (qcrat = 1); the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, autoconversion gate on, accretion gate on, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter not fired (qcrat = 1)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 9.924165e-10, pra = 4.192988e-09 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 0.2476194467013425,
+      "qcic": 7.084620745246796e-05,
+      "ncic": 9993856.304849418,
+      "qric": 1.607561079180101e-05,
+      "rho": 0.8330904070303272,
+      "accre_enhan": 1.0,
+      "qc": 1.790732663479817e-05,
+      "lcldm": 0.2527633768795956,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 7.302847361689848e-08,
+      "bergs": 3.758954927682745e-08,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 2.9185721390466696e-12,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 1.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "prc",
+       "time": 0.0,
+       "expected": 9.924165053500188e-10,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      },
+      {
+       "variable": "pra",
+       "time": 0.0,
+       "expected": 4.1929875863825955e-09,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s50_m3_l20",
+     "description": "non-raining row (step 50, macmic_it 3, lev 20 of cam_mg2.csv, cam_mg2_scal.csv step 50 macmic_it 3; qc = 0.000e+00 kg/kg, relvar = 10): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - pre-rain column row, lev 20: qc = 0 with every dumped rate zero, so both gates are off and prc/pra are unpinnable (qcic = 0 makes both laws output 0 unconditionally, dropped); the limiter is trivially not fired (qcrat = 1, the sink is exactly 0 - fails if the limiter's comparison or min-form is wrong); the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, both gates off, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter not fired (qcrat = 1)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 0.000000e+00, pra = 0.000000e+00 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 10.0,
+      "qcic": 0.0,
+      "ncic": 0.0,
+      "qric": 0.0,
+      "rho": 0.570275572408118,
+      "accre_enhan": 1.0,
+      "qc": 0.0,
+      "lcldm": 0.0001,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 0.0,
+      "bergs": 0.0,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 0.0,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 1.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s100_m2_l25",
+     "description": "non-raining row (step 100, macmic_it 2, lev 25 of cam_mg2.csv, cam_mg2_scal.csv step 100 macmic_it 2; qc = 0.000e+00 kg/kg, relvar = 10): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - cloud-free raining-column row, lev 25: qc = 0 but rain is present (qric = 1.1e-09 >= qsmall), so the accretion gate is off only through its qcic side (qcic = 0 < qsmall); prc/pra are unpinnable (qcic = 0, dropped), limiter not fired (qcrat = 1); the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, both gates off, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter not fired (qcrat = 1)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 0.000000e+00, pra = 0.000000e+00 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 10.0,
+      "qcic": 0.0,
+      "ncic": 0.0,
+      "qric": 1.143286414557073e-09,
+      "rho": 0.9187974495458301,
+      "accre_enhan": 1.0,
+      "qc": 0.0,
+      "lcldm": 0.0001,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 0.0,
+      "bergs": 0.0,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 0.0,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 1.0,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    },
+    {
+     "id": "s240_m1_l22",
+     "description": "non-raining row (step 240, macmic_it 1, lev 22 of cam_mg2.csv, cam_mg2_scal.csv step 240 macmic_it 1; qc = 9.861e-32 kg/kg, relvar = 10): the MG2 warm-rain source chain of micro_pumas_tend pinned at this row - the fired-limiter row below qsmall: qc = 9.9e-32 (<= qsmall, no liquid cloud) with rain present (qric = 2.5e-04) and nonzero ice sinks, so both gates are off (prc0 = pra0 = 0; prc/pra unpinnable, dropped) but the limiter fired to qcrat = 1.1e-25 = qc*rdeltat*omsm/(total sink): the only pin where qcrat is a small nonzero value; the KK2000 autoconversion prc0 (micro_pumas_utils.F90:1350-1415) and the accretion pra0 (F90:2141-2196) via the var_coef gamma ratio, both gates off, and the qc conservation limiter qcrat (micro_pumas_v1.F90:2264-2280, limiter fired (qcrat = 1.10347e-25)); the pinned prc/pra are the post-limiter rates prc0*qcrat / pra0*qcrat (prc = 0.000000e+00, pra = 0.000000e+00 kg/kg/s). Tuples extracted and dump-verified by stage1/analysis/extract_cam_mg2_warmrain_tests.py and materialized by stage1/analysis/inject_cam_mg2_warmrain_tests.py.",
+     "time_span": {
+      "start": 0.0,
+      "end": 0.0
+     },
+     "parameter_overrides": {
+      "relvar": 10.0,
+      "qcic": 0.0,
+      "ncic": 0.0,
+      "qric": 0.00024736095554507396,
+      "rho": 0.7385613261092279,
+      "accre_enhan": 1.0,
+      "qc": 9.860761315262648e-32,
+      "lcldm": 0.0001,
+      "mnuccc": 0.0,
+      "mnucct": 0.0,
+      "msacwi": 0.0,
+      "psacws": 0.0,
+      "bergs": 0.0,
+      "qmultg": 0.0,
+      "psacwg": 0.0,
+      "pgsacw": 0.0,
+      "berg": 1.4893379345174048e-09,
+      "deltat": 600.0,
+      "micro_mg_autocon_fact": 0.01,
+      "micro_mg_autocon_lwp_exp": 2.47,
+      "micro_mg_autocon_nd_exp": -1.1,
+      "qsmall": 1e-18,
+      "icsmall": 1e-08
+     },
+     "assertions": [
+      {
+       "variable": "qcrat",
+       "time": 0.0,
+       "expected": 1.1034727220191164e-25,
+       "tolerance": {
+        "rel": 1e-12
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

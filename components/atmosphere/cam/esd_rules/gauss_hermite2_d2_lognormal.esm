@@ -1,0 +1,107 @@
+{
+ "esm": "2.0.0",
+ "metadata": {
+  "name": "gauss_hermite2_d2_lognormal",
+  "description": "Discretization rule for the CAM MAM4 gas-uptake-rate integrals of gas_aer_uptkrates (modal_aero_gasaerexch.F90:964-1071): the 2-point Gauss-Hermite quadrature over the D-squared-weighted lognormal measure that the Fortran's 'Gauss-Hermite quadrature of order nghq=2' computes (F90:972). The uptake rate of one mode is the condensation-rate integral uptkrate = gasdiffus 2 pi num_a integral_0^inf fuchs(Kn(D)) D p(D) dD over the lognormal number distribution p(D) (median dgnumwet, geometric std sigma). Rewriting the integrand as fuchs/D times the D-squared-weighted measure dP(D) = D^2 p(D) dD / (dgnumwet^2 exp(2 lnsg^2)) -- which is itself lognormal with median dgnumwet exp(2 lnsg^2) and the same sigma, since the D^2 weight shifts ln D by +2 lnsg^2 -- the integral becomes uptkrate = gasdiffus 2 pi num_a dgnumwet^2 exp(2 lnsg^2) integral fuchs(Kn(D))/D dP(D). The 2-point Gauss-Hermite rule for a lognormal variable is exact for polynomials through degree 3 in ln D and places its nodes at the measure's mean +/- its standard deviation, i.e. ln D = ln(dgnumwet) + 2 lnsg^2 +/- lnsg with weight 1/2 each -- exactly the Fortran's nodes lndp = lndpgn + beta lnsg^2 + root2 lnsg xghq with beta = 2 and root2 xghq = +/- 1 (F90:1050, xghq = +/-0.70710678, F90:1016), and the Fortran's prefactor const = 2 sqrt(pi) num_a exp(2 lndpgn + 2 lnsg^2) times the summand weights wghq = sqrt(pi)/2 (F90:1019) factors that value as (2 sqrt(pi))(sqrt(pi)/2) = pi times num_a dgnumwet^2 exp(2 lnsg^2)/2 per node. The rule lowers integral(f, var: z, lower: gh2_lo, upper: gh2_hi) -- the integral over the standardized normal variable z of the D-squared-weighted measure -- with the integrand f a declared [mode, gauss] field to the quadrature sum sum_iq gh2_w[iq] f[m, iq] (esm-spec 9.6.8). Free-name contract (resolved in the consuming model): the quadrature weights gh2_w (the Fortran's wghq = sqrt(pi)/2, 0.88622693) and the standardized abscissae gh2_node (the Fortran's xghq = +/-0.70710678, from which the model materializes the node diameters dgnumwet exp(2 lnsg^2 + sqrt(2) lnsg gh2_node)) are the consumer's free-name [gauss] parameters, and the model materializes the integrand field over gauss by sampling fuchs(Kn(D))/D at those node diameters; the bounds gh2_lo/gh2_hi are free-name parameters of the consumer and carry no numeric weight (the z domain is the whole real line; esm-spec 4.2, the cam_photolysis wl_bot/wl_top precedent). The model's own prefactor const[m] = 2 sqrt(pi) num_a dgnumwet^2 exp(2 lnsg^2) stays outside the integral exactly as the Fortran groups it (tworootpi = 3.5449077 and wghq = 0.88622693 are truncated constants; keeping the Fortran's grouping reproduces its arithmetic bit-for-bit, which the rel-1e-12 pins require). Match-scoped with where {f: {shape: [mode, gauss]}}, so it fires only on whole-mode quadrature integrals of this grid's integrand fields; any other integral over z (a different field shape) survives lowering and is caught by the pre-evaluation unlowered_operator gate.",
+  "tags": [
+   "eqesm:stage2",
+   "model:atmosphere",
+   "physics:aerosols"
+  ],
+  "created": "2026-12-13T00:00:00Z",
+  "authors": [
+   "EqESM project contributors"
+  ],
+  "references": [
+   {
+    "citation": "CESM (Community Earth System Model), ESCOMP/CESM: CAM6 physics sources of the instrumented cam6_4_212 fork (components/cam/src/), the reference implementation these components are transcribed from.",
+    "url": "https://github.com/ESCOMP/CESM"
+   }
+  ]
+ },
+ "metaparameters": {
+  "N_GAUSS": {
+   "type": "integer",
+   "default": 2,
+   "description": "order of the Gauss-Hermite quadrature of gas_aer_uptkrates (nghq = 2, modal_aero_gasaerexch.F90:996), [-]"
+  },
+  "N_MODE": {
+   "type": "integer",
+   "default": 4,
+   "description": "number of MAM4 aerosol modes (ntot_amode_m = 4: accum, aitken, coarse, primary_carbon), [-]"
+  }
+ },
+ "index_sets": {
+  "gauss": {
+   "kind": "interval",
+   "size": "N_GAUSS"
+  },
+  "mode": {
+   "kind": "interval",
+   "size": "N_MODE"
+  }
+ },
+ "expression_templates": {
+  "gauss_hermite2_d2_lognormal": {
+   "params": [
+    "f"
+   ],
+   "match": {
+    "op": "integral",
+    "args": [
+     "f"
+    ],
+    "var": "z",
+    "lower": "gh2_lo",
+    "upper": "gh2_hi"
+   },
+   "where": {
+    "f": {
+     "shape": [
+      "mode",
+      "gauss"
+     ]
+    }
+   },
+   "body": {
+    "op": "faq",
+    "output_idx": [
+     "m"
+    ],
+    "ranges": {
+     "m": {
+      "from": "mode"
+     },
+     "iq": {
+      "from": "gauss"
+     }
+    },
+    "reduce": "+",
+    "args": [
+     "gh2_w",
+     "f"
+    ],
+    "expr": {
+     "op": "*",
+     "args": [
+      {
+       "op": "index",
+       "args": [
+        "gh2_w",
+        "iq"
+       ]
+      },
+      {
+       "op": "index",
+       "args": [
+        "f",
+        "m",
+        "iq"
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+}
